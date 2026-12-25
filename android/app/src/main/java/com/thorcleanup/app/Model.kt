@@ -50,6 +50,10 @@ object Categories {
     const val OLD_APKS = "old_apks"
     const val EMPTY_DIRS = "empty_dirs"
     const val DEV_ARTIFACTS = "dev_artifacts"
+    const val SCREENSHOTS = "screenshots"
+    const val LARGE_VIDEOS = "large_videos"
+    const val OLD_DOWNLOADS = "old_downloads"
+    const val PERCEPTUAL_DUPLICATES = "perceptual_duplicates"
 
     val ALL: List<CategoryInfo> = listOf(
         CategoryInfo(OWN_CACHE, R.string.cat_own_cache),
@@ -64,6 +68,10 @@ object Categories {
         CategoryInfo(OLD_APKS, R.string.cat_old_apks),
         CategoryInfo(EMPTY_DIRS, R.string.cat_empty_dirs),
         CategoryInfo(DEV_ARTIFACTS, R.string.cat_dev_artifacts),
+        CategoryInfo(SCREENSHOTS, R.string.cat_screenshots),
+        CategoryInfo(LARGE_VIDEOS, R.string.cat_large_videos),
+        CategoryInfo(OLD_DOWNLOADS, R.string.cat_old_downloads),
+        CategoryInfo(PERCEPTUAL_DUPLICATES, R.string.cat_perceptual_duplicates),
     )
 
     @StringRes fun labelRes(id: String): Int = ALL.firstOrNull { it.id == id }?.labelRes ?: R.string.app_name

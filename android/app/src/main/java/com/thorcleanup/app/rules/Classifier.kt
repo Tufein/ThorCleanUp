@@ -19,6 +19,10 @@ data class Thresholds(
     val minAgeApkDays: Int = 90,
     val minAgeLargeDays: Int = 90,
     val minSizeLargeBytes: Long = 1024L * 1024 * 1024, // 1 GiB
+    val minAgeScreenshotDays: Int = 28,
+    val minAgeLargeVideoDays: Int = 30,
+    val minSizeLargeVideoBytes: Long = 500L * 1024 * 1024, // 500 MiB
+    val minAgeOldDownloadDays: Int = 90,
     val minAgeDaysSetting: Int = 0, // 0 = regelstandaard
     val minSizeMbSetting: Int = 0, // 0 = regelstandaard
 ) {
@@ -151,12 +155,48 @@ object Classifier {
             ) else Decision.Never(com.thorcleanup.app.R.string.reason_apk_too_new, listOf(need))
         }
 
+        // Screenshots: eigen regel, REVIEW (nooit SAFE).
+        val relNorm = relativePath.replace('\\', '/')
+        val isScreenshotPath = relNorm.contains("Pictures/Screenshots", ignoreCase = true) ||
+            relNorm.contains("DCIM/Screenshots", ignoreCase = true)
+        val isImageMime = mimeType?.startsWith("image/") == true
+        val isVideoMime = mimeType?.startsWith("video/") == true ||
+            nameLower.endsWith(".mp4") || nameLower.endsWith(".mkv") || nameLower.endsWith(".webm") ||
+            nameLower.endsWith(".3gp") || nameLower.endsWith(".mov")
+        if (isScreenshotPath && isImageMime) {
+            val need = thresholds.effectiveAgeDays(thresholds.minAgeScreenshotDays)
+            return if (age > need) Decision.Candidate(
+                Categories.SCREENSHOTS, Risk.REVIEW,
+                com.thorcleanup.app.R.string.reason_screenshot, listOf(need)
+            ) else Decision.Never(com.thorcleanup.app.R.string.reason_screenshot_too_new, listOf(need))
+        }
+
+        // Grote video’s VÓÓR large_old: ≥1GiB-video’s horen alleen hier (één categorie).
+        if (isVideoMime && sizeBytes >= thresholds.minSizeLargeVideoBytes) {
+            val need = thresholds.effectiveAgeDays(thresholds.minAgeLargeVideoDays)
+            return if (age > need) Decision.Candidate(
+                Categories.LARGE_VIDEOS, Risk.REVIEW,
+                com.thorcleanup.app.R.string.reason_large_video,
+                listOf((thresholds.minSizeLargeVideoBytes / (1024 * 1024)).toInt(), need)
+            ) else Decision.Never(com.thorcleanup.app.R.string.reason_large_video_too_new, listOf(need))
+        }
+
         if (sizeBytes >= thresholds.effectiveLargeSizeBytes()) {
             val need = thresholds.effectiveAgeDays(thresholds.minAgeLargeDays)
             return if (age >= need) Decision.Candidate(
                 Categories.LARGE_OLD, Risk.REVIEW,
                 com.thorcleanup.app.R.string.reason_large, listOf((thresholds.effectiveLargeSizeBytes() / (1024 * 1024)).toInt(), need)
             ) else Decision.Never(com.thorcleanup.app.R.string.reason_large_too_new, listOf(need))
+        }
+
+        // Oude downloads: alles in Download/ ouder dan de eis, REVIEW.
+        val isDownloadPath = relNorm.startsWith("Download") || relNorm.contains("/Download") || relNorm.contains("Download/")
+        if (isDownloadPath) {
+            val need = thresholds.effectiveAgeDays(thresholds.minAgeOldDownloadDays)
+            if (age > need) return Decision.Candidate(
+                Categories.OLD_DOWNLOADS, Risk.REVIEW,
+                com.thorcleanup.app.R.string.reason_old_download, listOf(need)
+            )
         }
 
         // Algemene NEVER-regel: jonger dan 7 dagen nooit (behalve junk hierboven).

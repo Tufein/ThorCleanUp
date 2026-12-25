@@ -137,3 +137,47 @@ class LocaleFormatterTest {
         org.junit.Assert.assertEquals("nl", com.thorcleanup.app.data.AppLanguage.NL.tag)
     }
 }
+
+class NewCategoriesTest {
+    private val now = 1_700_000_000_000L
+    private fun daysAgo(d: Long) = now - d * 86_400_000L
+    private val mib = 1024L * 1024
+
+    @Test fun screenshotOldIsReview() {
+        val d = Classifier.classifyMediaStore("Screenshot_1.png", "Pictures/Screenshots/", 1000, daysAgo(29), "image/png", false, now)
+        assertTrue(d is Decision.Candidate && d.categoryId == Categories.SCREENSHOTS && d.risk == Risk.REVIEW)
+    }
+
+    @Test fun screenshotYoungIsNever() {
+        val d = Classifier.classifyMediaStore("Screenshot_1.png", "Pictures/Screenshots/", 1000, daysAgo(28), "image/png", false, now)
+        assertTrue(d is Decision.Never)
+        val d2 = Classifier.classifyMediaStore("Screenshot_1.png", "Pictures/Screenshots/", 1000, daysAgo(3), "image/png", false, now)
+        assertTrue(d2 is Decision.Never)
+    }
+
+    @Test fun largeVideo600mbOldIsReview() {
+        val d = Classifier.classifyMediaStore("vid.mp4", "DCIM/Camera/", 600 * mib, daysAgo(31), "video/mp4", false, now)
+        assertTrue(d is Decision.Candidate && d.categoryId == Categories.LARGE_VIDEOS && d.risk == Risk.REVIEW)
+    }
+
+    @Test fun largeVideoYoungIsNever() {
+        val d = Classifier.classifyMediaStore("vid.mp4", "DCIM/Camera/", 600 * mib, daysAgo(30), "video/mp4", false, now)
+        assertTrue(d is Decision.Never)
+    }
+
+    @Test fun hugeVideoOnlyLargeVideosNotLargeOld() {
+        // >=1GiB video: alleen large_videos (volgorde expliciet vóór large_old).
+        val d = Classifier.classifyMediaStore("vid.mkv", "Movies/", 1500 * mib, daysAgo(200), "video/x-matroska", false, now)
+        assertTrue(d is Decision.Candidate && d.categoryId == Categories.LARGE_VIDEOS)
+    }
+
+    @Test fun oldDownloadIsReview() {
+        val d = Classifier.classifyMediaStore("doc.pdf", "Download/", 1000, daysAgo(91), "application/pdf", false, now)
+        assertTrue(d is Decision.Candidate && d.categoryId == Categories.OLD_DOWNLOADS && d.risk == Risk.REVIEW)
+    }
+
+    @Test fun youngDownloadNotCandidate() {
+        val d = Classifier.classifyMediaStore("doc.pdf", "Download/", 1000, daysAgo(90), "application/pdf", false, now)
+        assertTrue(d !is Decision.Candidate)
+    }
+}

@@ -31,6 +31,10 @@ import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Update
+import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.material3.Button
@@ -92,8 +96,8 @@ fun OnboardingScreen(
         verticalArrangement = Arrangement.spacedBy(ThorSpacing.md),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(ThorSpacing.md)) {
-            Box(Modifier.size(56.dp).clip(MaterialTheme.shapes.large).background(AccentYellow), contentAlignment = Alignment.Center) {
-                Icon(androidx.compose.ui.res.painterResource(R.drawable.ic_hammer), contentDescription = null, tint = OnAccent, modifier = Modifier.size(32.dp))
+            Box(Modifier.size(56.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(16.dp)).background(accentGradient), contentAlignment = Alignment.Center) {
+                Icon(androidx.compose.ui.res.painterResource(R.drawable.ic_launcher_foreground), contentDescription = null, modifier = Modifier.size(84.dp))
             }
             Column {
                 Text("ThorCleanUp", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
@@ -123,6 +127,7 @@ fun OnboardingScreen(
                 when (s) {
                     0 -> {
                         Text(string(R.string.onboarding_title), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { IllustratedEmpty(IllustrationKind.ONBOARDING_HERO) }
                         Text(string(R.string.onboarding_intro))
                         Text(string(R.string.onboarding_how_labels), fontWeight = FontWeight.Bold)
                         RiskInfoRow(Risk.SAFE, string(R.string.onboarding_safe_text))
@@ -214,6 +219,7 @@ private fun androidx.compose.ui.graphics.Color.luminanceDark(): Boolean {
 
 // ---------------------------------------------------------------- Dashboard
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DashboardScreen(
     freeBytes: Long, totalBytes: Long,
@@ -224,10 +230,13 @@ fun DashboardScreen(
     exampleMode: Boolean, dark: Boolean,
     updateBannerVersion: String?, onViewUpdate: () -> Unit, onDismissUpdateBanner: () -> Unit,
     onScan: () -> Unit, onStop: () -> Unit,
-    onResults: () -> Unit, onTrash: () -> Unit, onSettings: () -> Unit,
+    onResults: () -> Unit, onTrash: () -> Unit, onSettings: () -> Unit, onUpdates: () -> Unit,
+    reclaimableBytes: Long = 0L, trashCount: Int = 0, currentVersion: String = "",
 ) {
     val locale = activeLocale()
     val reduce = rememberReduceMotion()
+    val reclaimShown = rememberCountUp(reclaimableBytes, reduce)
+    val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(ThorSpacing.lg),
         verticalArrangement = Arrangement.spacedBy(ThorSpacing.md),
@@ -250,26 +259,43 @@ fun DashboardScreen(
         }
         if (incompleteBanner) HonestTextRes(R.string.honest_incomplete)
 
-        // Hero storage card
-        Box(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large).background(heroGradient(dark))) {
-            Column(Modifier.padding(ThorSpacing.xl), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(string(R.string.dashboard_storage), style = MaterialTheme.typography.titleMedium, color = HeroOnMuted)
+        HeroCard(dark = dark) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(ThorSpacing.sm)) {
                 val usedPct = if (totalBytes > 0) ((totalBytes - freeBytes) * 100 / totalBytes).toInt().coerceIn(0, 100) else 0
+                val junkFrac = if (totalBytes > 0) reclaimableBytes.toFloat() / totalBytes.toFloat() else 0f
                 StorageRing(
                     usedFraction = if (totalBytes > 0) (totalBytes - freeBytes).toFloat() / totalBytes.toFloat() else 0f,
                     dark = dark, scanning = scanning, reduceMotion = reduce,
                     percentText = "$usedPct%",
-                    semanticsText = string(R.string.dashboard_storage_semantics, usedPct),
+                    semanticsText = string(R.string.dashboard_storage_semantics, usedPct) + ". " +
+                        string(R.string.dashboard_free_of, formatGbDecimal(freeBytes, locale), formatGbDecimal(totalBytes, locale)) + ". " +
+                        string(R.string.dashboard_junk_found, formatBytes(reclaimableBytes, locale)),
+                    junkFraction = junkFrac,
+                    centreLabel = string(R.string.dashboard_storage),
                 )
-                Text(string(R.string.dashboard_free_of, formatGbDecimal(freeBytes, locale), formatGbDecimal(totalBytes, locale)), color = HeroOn, style = MaterialTheme.typography.titleMedium)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(ThorSpacing.sm), verticalArrangement = Arrangement.spacedBy(ThorSpacing.sm)) {
+                    GlassPill(string(R.string.dashboard_free_of, formatGbDecimal(freeBytes, locale), formatGbDecimal(totalBytes, locale)))
+                    if (reclaimableBytes > 0) GlassPill(string(R.string.dashboard_junk_found, formatBytes(reclaimShown, locale)))
+                    else GlassPill(string(R.string.dashboard_no_junk_yet))
+                    if (currentVersion.isNotBlank()) GlassPill(string(R.string.dashboard_version, currentVersion))
+                }
                 if (scanning) {
-                    Spacer(Modifier.size(ThorSpacing.sm))
                     val label = if (progressLabelArg != null && progressLabelRes != 0) string(progressLabelRes, progressLabelArg)
                     else if (progressLabelRes != 0) string(progressLabelRes) else ""
                     Text(label, color = HeroOnMuted, style = MaterialTheme.typography.bodyMedium)
                     LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth(), color = AccentYellow, trackColor = ringTrackColor(dark))
                     Spacer(Modifier.size(ThorSpacing.sm))
                     OutlinedButton(onClick = onStop, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(string(R.string.common_stop)) }
+                } else {
+                    Spacer(Modifier.size(ThorSpacing.sm))
+                    Button(
+                        onClick = onScan, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                        colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = AccentYellow, contentColor = OnAccent),
+                    ) {
+                        Icon(androidx.compose.ui.res.painterResource(R.drawable.ic_broom), contentDescription = null, modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.size(ThorSpacing.sm))
+                        Text(string(if (exampleMode) R.string.dashboard_scan_example else R.string.dashboard_scan), style = MaterialTheme.typography.titleLarge)
+                    }
                 }
             }
         }
@@ -282,43 +308,66 @@ fun DashboardScreen(
                     var scopeText = ""
                     for (i in scopes.indices) { if (i > 0) scopeText += ", "; scopeText += scopeLabel(scopes[i], safCount) }
                     if (scopeText.isNotBlank()) Text(string(R.string.dashboard_scope, scopeText))
-                    BadgeCountRow(Risk.SAFE, countSafe, dark)
-                    BadgeCountRow(Risk.REVIEW, countReview, dark)
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(ThorSpacing.sm)) {
-                        RiskBadge(Risk.NEVER, dark)
-                        Text(plural(R.plurals.never_skipped_denylist, neverSkipped, neverSkipped).substringBefore("."))
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(ThorSpacing.sm), verticalArrangement = Arrangement.spacedBy(ThorSpacing.sm)) {
+                        StatMiniTile(Risk.SAFE, countSafe, dark)
+                        StatMiniTile(Risk.REVIEW, countReview, dark)
+                        StatMiniTile(Risk.NEVER, neverSkipped, dark)
                     }
                 } else {
+                    IllustratedEmpty(IllustrationKind.SCAN_DONE)
                     Text(string(R.string.dashboard_no_scan))
                 }
             }
         }
 
-        if (!scanning) {
-            Button(onClick = onScan, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
-                Icon(androidx.compose.ui.res.painterResource(R.drawable.ic_broom), contentDescription = null, modifier = Modifier.size(20.dp))
-                Spacer(Modifier.size(ThorSpacing.sm))
-                Text(string(if (exampleMode) R.string.dashboard_scan_example else R.string.dashboard_scan), style = MaterialTheme.typography.titleLarge)
-            }
-        }
-
-        if (lastScanMs > 0 || exampleMode) {
-            OutlinedButton(onClick = onResults, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(string(R.string.dashboard_view_results)) }
-        }
+        // Actiegrid 2x2 (>=88dp); bij <360dp of fontScale>=1.5 1-koloms.
+        val oneCol = fontScale >= 1.5f
         BoxWithConstraints(Modifier.fillMaxWidth()) {
-            if (maxWidth < 360.dp) {
+            val tiles: List<Triple<String, androidx.compose.ui.graphics.vector.ImageVector, () -> Unit>> = listOf(
+                Triple(string(R.string.results_title), Icons.AutoMirrored.Filled.List, onResults),
+                Triple(string(R.string.common_trash), androidx.compose.material.icons.Icons.Filled.DeleteOutline, onTrash),
+                Triple(string(R.string.settings_updates), Icons.Filled.Update, onUpdates),
+                Triple(string(R.string.common_settings), androidx.compose.material.icons.Icons.Filled.Settings, onSettings),
+            )
+            val tintKeys = listOf("thumbnails", "rotated_logs", "own_cache", "junk_cross_os")
+            if (oneCol || maxWidth < 360.dp) {
                 Column(verticalArrangement = Arrangement.spacedBy(ThorSpacing.sm)) {
-                    TileButton(string(R.string.common_trash), Icons.Filled.DeleteOutline, onTrash)
-                    TileButton(string(R.string.common_settings), Icons.Filled.Settings, onSettings)
+                    tiles.forEachIndexed { i, (label, icon, act) -> ActionTile(label, icon, categoryTint(tintKeys[i], dark), act) }
                 }
             } else {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ThorSpacing.sm)) {
-                    Box(Modifier.weight(1f)) { TileButton(string(R.string.common_trash), Icons.Filled.DeleteOutline, onTrash) }
-                    Box(Modifier.weight(1f)) { TileButton(string(R.string.common_settings), Icons.Filled.Settings, onSettings) }
+                Column(verticalArrangement = Arrangement.spacedBy(ThorSpacing.sm)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ThorSpacing.sm)) {
+                        Box(Modifier.weight(1f)) { ActionTile(tiles[0].first, tiles[0].second, categoryTint(tintKeys[0], dark), tiles[0].third) }
+                        Box(Modifier.weight(1f)) { ActionTile(tiles[1].first, tiles[1].second, categoryTint(tintKeys[1], dark), tiles[1].third) }
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ThorSpacing.sm)) {
+                        Box(Modifier.weight(1f)) { ActionTile(tiles[2].first, tiles[2].second, categoryTint(tintKeys[2], dark), tiles[2].third) }
+                        Box(Modifier.weight(1f)) { ActionTile(tiles[3].first, tiles[3].second, categoryTint(tintKeys[3], dark), tiles[3].third) }
+                    }
                 }
             }
         }
         HonestTextRes(R.string.honest_trash)
+    }
+}
+
+@Composable
+private fun StatMiniTile(risk: Risk, count: Int, dark: Boolean) {
+    Surface(color = BadgeColors.container(risk.name, dark), shape = MaterialTheme.shapes.medium) {
+        Row(Modifier.padding(horizontal = ThorSpacing.sm, vertical = ThorSpacing.xs), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(ThorSpacing.xs)) {
+            RiskBadge(risk, dark)
+            Text("$count", fontWeight = FontWeight.Bold, color = BadgeColors.text(risk.name, dark), style = MaterialTheme.typography.titleMedium)
+        }
+    }
+}
+
+@Composable
+fun ActionTile(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, tint: CategoryTintColors, onClick: () -> Unit) {
+    Card(shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth().heightIn(min = 88.dp), onClick = onClick) {
+        Column(Modifier.padding(ThorSpacing.md), verticalArrangement = Arrangement.spacedBy(ThorSpacing.sm)) {
+            IconTile(icon, null, sizeDp = 44, tint = tint)
+            Text(label, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
     }
 }
 
@@ -380,6 +429,8 @@ fun ResultsScreen(
     onBack: () -> Unit,
 ) {
     var showNeverSheet by remember { mutableStateOf(false) }
+    var sortMode by remember { mutableStateOf("DEFAULT") }
+    val reduce = rememberReduceMotion()
     val locale = activeLocale()
     val totalBytes = summaries.sumOf { it.totalBytes }
     val labelsById = summaries.associate { it.categoryId to string(it.labelRes) }
@@ -402,9 +453,11 @@ fun ResultsScreen(
                 if (incomplete) HonestTextRes(R.string.honest_incomplete)
                 if (showThumbnailsHint) HonestTextRes(R.string.results_thumbnails_hint)
 
-                Box(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large).background(heroGradient(dark))) {
-                    Column(Modifier.padding(ThorSpacing.xl)) {
-                        Text(string(R.string.results_reclaimable, formatBytes(totalBytes, locale)), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = HeroOn)
+                HeroCard(dark = dark) {
+                    Text(string(R.string.results_reclaimable, formatBytes(rememberCountUp(totalBytes, reduce), locale)), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = HeroOn)
+                    Spacer(Modifier.size(ThorSpacing.sm))
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(ThorSpacing.sm), verticalArrangement = Arrangement.spacedBy(ThorSpacing.sm)) {
+                        GlassPill(plural(R.plurals.results_never_short, neverCount, neverCount))
                     }
                 }
 
@@ -412,49 +465,96 @@ fun ResultsScreen(
                     value = search, onValueChange = onSearchChange,
                     label = { Text(string(R.string.results_search_label)) },
                     leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                    trailingIcon = {
+                        if (search.isNotEmpty()) {
+                            androidx.compose.material3.IconButton(onClick = { onSearchChange("") }) {
+                                Icon(Icons.Filled.Clear, contentDescription = string(R.string.common_clear))
+                            }
+                        }
+                    },
                     singleLine = true, modifier = Modifier.fillMaxWidth(),
                 )
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(ThorSpacing.sm), verticalArrangement = Arrangement.spacedBy(ThorSpacing.sm)) {
                     listOf("ALLES" to string(R.string.results_filter_all), "SAFE" to string(R.string.results_filter_safe), "REVIEW" to string(R.string.results_filter_review), "NEVER" to string(R.string.results_filter_never)).forEach { (k, lbl) ->
-                        FilterChip(selected = filter == k, onClick = { onFilterChange(k) }, label = { Text(lbl) })
+                        val sel = filter == k
+                        Surface(
+                            color = if (sel) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                            shape = androidx.compose.foundation.shape.CircleShape,
+                            modifier = Modifier.heightIn(min = 40.dp).clickable { onFilterChange(k) },
+                        ) {
+                            Row(Modifier.padding(horizontal = ThorSpacing.md, vertical = ThorSpacing.sm), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(ThorSpacing.xs)) {
+                                if (sel) Icon(Icons.Filled.Check, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(16.dp))
+                                if (k == "NEVER") Icon(Icons.Filled.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                                Text(lbl, fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal, color = if (sel) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface)
+                            }
+                        }
+                    }
+                }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(ThorSpacing.sm), verticalArrangement = Arrangement.spacedBy(ThorSpacing.sm)) {
+                    listOf("DEFAULT" to string(R.string.results_sort_default), "SIZE" to string(R.string.results_sort_size), "NAME" to string(R.string.results_sort_name)).forEach { (k, lbl) ->
+                        FilterChip(selected = sortMode == k, onClick = { sortMode = k }, label = { Text(lbl) })
                     }
                 }
 
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(ThorSpacing.md), modifier = Modifier.weight(1f)) {
-                    items(summaries.filter { s ->
+                val visibleSummaries = summaries.filter { s ->
                         (filter == "ALLES" || s.risk.name == filter) &&
                             (search.isBlank() || (labelsById[s.categoryId] ?: "").contains(search, true) || s.categoryId.contains(search, true))
-                    }, key = { it.categoryId }) { s ->
+                    }.let { list ->
+                        when (sortMode) {
+                            "SIZE" -> list.sortedByDescending { it.totalBytes }
+                            "NAME" -> list.sortedBy { (labelsById[it.categoryId] ?: "").lowercase() }
+                            else -> list
+                        }
+                    }
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(ThorSpacing.md), modifier = Modifier.weight(1f)) {
+                    if (visibleSummaries.isEmpty()) {
+                        item {
+                            Column(Modifier.fillMaxWidth().padding(ThorSpacing.xxl), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(ThorSpacing.md)) {
+                                if (search.isNotBlank() || filter != "ALLES") {
+                                    IllustratedEmpty(IllustrationKind.EMPTY_RESULT)
+                                    Text(string(R.string.results_empty_filter), style = MaterialTheme.typography.bodyLarge)
+                                } else {
+                                    IllustratedEmpty(IllustrationKind.EMPTY_RESULT)
+                                    Text(string(R.string.detail_empty), style = MaterialTheme.typography.bodyLarge)
+                                }
+                            }
+                        }
+                    }
+                    items(visibleSummaries, key = { it.categoryId }) { s ->
                         val neverRow = s.risk == Risk.NEVER
                         val share = if (totalBytes > 0) ((s.totalBytes * 100) / totalBytes).toInt() else 0
                         Card(
                             shape = MaterialTheme.shapes.large,
                             colors = if (neverRow) CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant) else CardDefaults.cardColors(),
-                            modifier = Modifier.fillMaxWidth().then(
-                                if (neverRow) Modifier.clickable { showNeverSheet = true } else Modifier.clickable { onCategory(s.categoryId) }
-                            ),
+                            onClick = { if (neverRow) showNeverSheet = true else onCategory(s.categoryId) },
+                            modifier = Modifier.fillMaxWidth(),
                         ) {
                             Column(Modifier.padding(ThorSpacing.md), verticalArrangement = Arrangement.spacedBy(ThorSpacing.sm)) {
                                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(ThorSpacing.md)) {
-                                    if (neverRow) IconTile(Icons.Filled.Lock, null) else IconTile(categoryIcon(s.categoryId), null)
+                                    if (neverRow) IconTile(Icons.Filled.Lock, null, sizeDp = 48, tint = categoryTint("__never__", dark)) else IconTile(categoryIcon(s.categoryId), null, sizeDp = 48, tint = categoryTint(s.categoryId, dark))
                                     Column(Modifier.weight(1f)) {
-                                        Text(string(s.labelRes), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                                        Text(string(s.labelRes), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                         Text(
-                                            plural(R.plurals.items_count, s.count, s.count) + " · " + formatBytes(s.totalBytes, locale) +
+                                            plural(R.plurals.items_count, s.count, s.count) +
                                                 if (s.oldestMs > 0) " · " + string(R.string.results_oldest, formatDate(s.oldestMs, locale)) else "",
                                             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
                                     }
-                                    RiskBadge(s.risk, dark)
+                                    Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(ThorSpacing.xs)) {
+                                        Text(formatBytes(s.totalBytes, locale), style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"), fontWeight = FontWeight.Bold)
+                                        RiskBadge(s.risk, dark)
+                                    }
                                 }
                                 if (!neverRow && totalBytes > 0) {
                                     val shareText = string(R.string.results_share_semantics, share)
+                                    val tint = categoryTint(s.categoryId, dark)
                                     Box(
-                                        Modifier.fillMaxWidth().heightIn(min = 4.dp).clip(MaterialTheme.shapes.extraSmall)
+                                        Modifier.fillMaxWidth().heightIn(min = 10.dp).clip(MaterialTheme.shapes.extraSmall)
                                             .background(MaterialTheme.colorScheme.surfaceVariant)
                                             .semantics { contentDescription = shareText },
                                     ) {
-                                        Box(Modifier.fillMaxWidth(share / 100f).heightIn(min = 4.dp).clip(MaterialTheme.shapes.extraSmall).background(MaterialTheme.colorScheme.primary))
+                                        Box(Modifier.fillMaxWidth(share / 100f).heightIn(min = 10.dp).clip(MaterialTheme.shapes.extraSmall)
+                                            .background(Brush.horizontalGradient(listOf(tint.content, tint.content.copy(alpha = 0.55f)))))
                                     }
                                 }
                             }
@@ -473,14 +573,15 @@ fun ResultsScreen(
                                 } else if (otherAppCaches.isEmpty()) {
                                     Text(string(R.string.results_no_cache_data))
                                 } else {
-                                    otherAppCaches.forEach { (pkg, bytes) ->
-                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                            Column(Modifier.weight(1f)) {
-                                                Text(pkg, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                                Text(formatBytes(bytes, locale), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                            }
-                                            OutlinedButton(onClick = { onOpenAppDetails(pkg) }) { Text(string(R.string.results_open_in_settings)) }
-                                        }
+                                    val maxCache = otherAppCaches.maxOfOrNull { it.second } ?: 1L
+                                    otherAppCaches.forEachIndexed { idx, (pkg, bytes) ->
+                                        RankedBarRow(
+                                            rank = idx + 1, label = pkg, valueText = formatBytes(bytes, locale),
+                                            fraction = if (maxCache > 0) bytes.toFloat() / maxCache.toFloat() else 0f,
+                                            tint = categoryTint("own_cache", dark),
+                                            sharePercent = if (maxCache > 0) ((bytes * 100) / maxCache).toInt() else 0,
+                                            trailing = { OutlinedButton(onClick = { onOpenAppDetails(pkg) }) { Text(string(R.string.results_open_in_settings)) } },
+                                        )
                                     }
                                 }
                             }
@@ -540,7 +641,7 @@ private fun reasonTextResolved(f: Finding): String {
 
 enum class SortMode { SIZE, OLDEST, NAME }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun DetailScreen(
     categoryLabel: String,
@@ -565,12 +666,22 @@ fun DetailScreen(
             SortMode.NAME -> items.sortedBy { it.name.lowercase() }
         }
     }
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val reduceMotion = rememberReduceMotion()
+    val maxBytes = items.maxOfOrNull { it.sizeBytes } ?: 1L
     Column(Modifier.fillMaxSize()) {
         ScreenHeader(categoryLabel, onBack = onBack, subtitle = string(R.string.detail_visible_of, items.size, totalInCategory))
         Column(Modifier.fillMaxSize().padding(horizontal = ThorSpacing.lg).padding(bottom = ThorSpacing.lg), verticalArrangement = Arrangement.spacedBy(ThorSpacing.md)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(ThorSpacing.md)) {
-                IconTile(categoryIcon(categoryId), null, sizeDp = 48)
-                RiskBadge(risk, dark)
+            Surface(color = categoryTint(categoryId, dark).container, shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth()) {
+                Row(Modifier.padding(ThorSpacing.md), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(ThorSpacing.md)) {
+                    IconTile(categoryIcon(categoryId), null, sizeDp = 56, tint = categoryTint(categoryId, dark))
+                    Column(Modifier.weight(1f)) {
+                        Text(formatBytes(items.sumOf { it.sizeBytes }, locale), style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"), fontWeight = FontWeight.Bold, color = categoryTint(categoryId, dark).content)
+                        val selCount = items.count { it.id in selectedIds }
+                        if (selCount > 0) Text(plural(R.plurals.detail_selected_in_category, selCount, selCount), style = MaterialTheme.typography.bodySmall)
+                    }
+                    RiskBadge(risk, dark)
+                }
             }
             if (exampleMode) ExampleChip()
             FlowRow(horizontalArrangement = Arrangement.spacedBy(ThorSpacing.sm), verticalArrangement = Arrangement.spacedBy(ThorSpacing.sm)) {
@@ -588,10 +699,18 @@ fun DetailScreen(
             LazyColumn(verticalArrangement = Arrangement.spacedBy(ThorSpacing.sm), modifier = Modifier.weight(1f)) {
                 items(sorted, key = { it.id }) { f ->
                     val isNever = f.risk == Risk.NEVER
+                    val selColor by androidx.compose.animation.animateColorAsState(
+                        targetValue = if (f.id in selectedIds && !isNever) MaterialTheme.colorScheme.primaryContainer else if (isNever) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface,
+                        animationSpec = if (reduceMotion) androidx.compose.animation.core.tween(0) else androidx.compose.animation.core.spring<androidx.compose.ui.graphics.Color>(dampingRatio = 0.85f, stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow),
+                        label = "sel"
+                    )
                     Card(
                         shape = MaterialTheme.shapes.medium,
-                        colors = if (isNever) CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant) else CardDefaults.cardColors(),
-                        modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(containerColor = selColor),
+                        modifier = Modifier.fillMaxWidth().then(if (!reduceMotion) Modifier.animateItem() else Modifier).then(if (isNever) Modifier.clickable {
+                            // Reject-haptiek; valt terug op LongPress indien Reject niet compileert (zie Components-opmerking in rapport).
+                            haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                        } else Modifier),
                     ) {
                         Row(Modifier.padding(ThorSpacing.sm).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(ThorSpacing.sm)) {
                             if (isNever) {
@@ -604,7 +723,10 @@ fun DetailScreen(
                                     )
                                 }
                             }
-                            IconTile(typeIconVector(f), null, sizeDp = 40)
+                            Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
+                                IconTile(typeIconVector(f), null, sizeDp = 44)
+                                Box(Modifier.size(10.dp).align(Alignment.BottomEnd).clip(androidx.compose.foundation.shape.CircleShape).background(typeDotColorForName(f.name)))
+                            }
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(ThorSpacing.xs)) {
                                 FlowRow(horizontalArrangement = Arrangement.spacedBy(ThorSpacing.sm)) {
                                     Text(f.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -615,7 +737,13 @@ fun DetailScreen(
                                     formatBytes(f.sizeBytes, locale) + " · " + formatAgeLocalized(f.modifiedMs, nowMs) + " · " + formatDate(f.modifiedMs, locale),
                                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
+                                if (f.sizeBytes >= 1_000_000_000L) Text(formatBytes(f.sizeBytes, locale), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
                                 FindingReasonText(f)
+                                if (maxBytes > 0 && f.sizeBytes > 0) {
+                                    Box(Modifier.fillMaxWidth().heightIn(min = 6.dp).clip(MaterialTheme.shapes.extraSmall).background(MaterialTheme.colorScheme.surfaceVariant)) {
+                                        Box(Modifier.fillMaxWidth((f.sizeBytes.toFloat() / maxBytes.toFloat()).coerceIn(0f, 1f)).heightIn(min = 6.dp).clip(MaterialTheme.shapes.extraSmall).background(categoryTint(categoryId, dark).content))
+                                    }
+                                }
                                 if (!f.trashableViaMediaStore && f.sourceType == SourceType.SAF) {
                                     Text(string(R.string.detail_report_only), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                                 }

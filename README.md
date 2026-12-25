@@ -176,6 +176,36 @@ debug-sleutel gesigneerd — bouw/update dus vanaf dezelfde machine/sleutel,
 anders eerst de oude app verwijderen). Geen nieuwe versie? Handmatig
 sideloaden van ThorCleanUp.apk vanaf GitHub Releases blijft altijd werken.
 
+## Android v1.3.0 — wat is nieuw / what's new / was ist neu
+
+- **Nieuw design v2 / New design v2 / Neues Design v2:** hero met dubbele
+  ring, AMOLED-thema (puur zwart), traversale navigatie met tabbalk
+  (Overzicht/Resultaten/Opslag/Meer), categorie-tinten en illustraties.
+  / AMOLED theme (pure black), tab navigation, category tints. /
+  AMOLED-Design (reines Schwarz), Tab-Navigation, Kategorie-Farben.
+- **Opslag-analyzer / Storage analyzer / Speicheranalyse:** media-totalen,
+  grootste mappen en app-formaten; tik op een map opent de resultaten met
+  dat pad als zoekfilter. / tap a folder to open it in Results. /
+  Tippen Sie auf einen Ordner, um ihn in den Ergebnissen zu öffnen.
+- **Lijkende foto's (dHash) / Look-alike photos / Ähnliche Fotos:** vindt
+  foto's die erg op elkaar lijken (REVIEW, nooit automatisch); uit te
+  zetten in Instellingen. / REVIEW only, never automatic. /
+  Nur zur Prüfung, nie automatisch.
+- **Exacte duplicaten vollediger / More complete exact duplicates /
+  Vollständigere exakte Duplikate:** alle media worden gehasht, niet
+  alleen eerdere kandidaten.
+- **Nieuwe categorieën / New categories / Neue Kategorien:** screenshots,
+  grote video's (≥500 MB, >30 d) en oude downloads (>90 d).
+- **Gepland opschonen (eerlijk) / Scheduled cleanup (honest) /
+  Geplantes Aufräumen (ehrlich):** wekelijks alleen de eigen cache legen
+  plus een melding — nooit automatisch bestanden van anderen verplaatsen
+  of wissen. / only own cache + notification, never others' files. /
+  nur eigener Cache + Meldung, nie fremde Dateien.
+- **App-shortcuts / App shortcuts / App-Verknüpfungen:** lang indrukken op
+  het icoon: Scan starten, Prullenbak, Opslaganalyse.
+- **Widget = preview:** de widgetkaart in Meer is een voorbeeld; de echte
+  widget komt in een latere versie. / preview only. / nur Vorschau.
+
 ## Tests
 
 ```sh

@@ -10,3 +10,4 @@ debug.keystore
 captures/
 .externalNativeBuild/
 .cxx/
+.kotlin/

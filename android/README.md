@@ -63,8 +63,7 @@ handtekening; wissel je van sleutel, verwijder dan eerst de oude app.
   language; all texts, reasons, dates and ages localized.
 - **Deutsch:** vollständig Deutsch über Einstellungen → Sprache oder die
   Systemsprache; alle Texte, Gründe, Daten und Alter lokalisiert.
-  (EN = default `values/`, plus `values-nl/` en `values-de/`; 291 strings
-  + 10 plurals per taal, sleutelsets identiek.)
+  (EN = default `values/`, plus `values-nl/` en `values-de/`; 363 sleutels per taal, sleutelsets identiek.)
 
 ## v1.2.0 changelog
 
@@ -80,6 +79,28 @@ handtekening; wissel je van sleutel, verwijder dan eerst de oude app.
   (Play-review geldt hier niet). Ook mét deze toegang blijven
   `Android/data`, `Android/obb` en privébestanden/caches van andere apps
   onzichtbaar — Android blokkeert dat bewust.
+
+## v1.3.0 changelog
+
+- Nieuw design v2: hero met dubbele ring (gebruik + winbaar), AMOLED-thema,
+  tabnavigatie (Overzicht/Resultaten/Opslag/Meer) met scanstatusbalk,
+  categorie-tinten per familie, illustraties voor lege staten en onboarding.
+- Opslag-analyzer (tab Opslag): media-totalen per collectie, top-10 mappen
+  (eerste 2 padcomponenten; tik opent Resultaten met pad als zoekfilter) en
+  top-10 apps met totaal/cache en badge "niet gebruikt >30d" (ongeveer),
+  alleen met opslaggebruik-toegang; zonder toegang geen fake cijfers.
+- Perceptuele duplicaten via dHash (REVIEW-only, instelling standaard aan;
+  cap 2000 nieuwste afbeeldingen) naast exacte SHA-256-duplicaten over alle
+  media (onafhankelijk van classifier-candidates).
+- Nieuwe categorieën: screenshots (Pictures/Screenshots, >28 d), grote
+  video's (≥500 MB, >30 d; ≥1 GiB-video's alleen hier) en oude downloads
+  (>90 d) — allemaal REVIEW.
+- Gepland opschonen: wekelijkse WorkManager-taak (7 d, flex 12 u,
+  batterij/dormant-constraints) die uitsluitend de eigen cache leegt en een
+  melding stuurt; nooit MediaStore-deletes.
+- Statische app-shortcuts (Scan/Prullenbak/Opslaganalyse) en widget-
+  PREVIEWkaart in Meer (geen echte widget in v1.3).
+- Nieuw app-icoon v2 (gradient-achtergrond, bliksem + hamerkop).
 
 ## OTA-updates
 
@@ -142,6 +163,10 @@ app/src/main/java/com/thorcleanup/app/
   ui/Theme.kt              Material3-tokens licht/donker
   ui/ScreensA.kt           onboarding, dashboard, resultaten, detail
   ui/ScreensB.kt           bevestiging, resultaat, prullenbak, instellingen
+  ui/ScreensC.kt           Meer-hub + opslag-analyzer
+  scanner/PerceptualHash.kt pure dHash-logica (REVIEW-only)
+  analyzer/                opslag-aggregatie (puur) + MediaStore/UsageStats-loader
+  schedule/                ScheduleCalc (puur) + CleanupWorker (alleen eigen cache)
 app/src/test/.../rules/    ClassifierTest + SettingsThresholdTest (JUnit4)
 tools/gen_legacy_icons.py  pure-Python rasterizer voor legacy launcher-PNGs
 ```

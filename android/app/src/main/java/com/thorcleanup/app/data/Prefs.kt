@@ -6,7 +6,7 @@ import com.thorcleanup.app.rules.Thresholds
 import org.json.JSONArray
 import org.json.JSONObject
 
-enum class ThemeMode { SYSTEM, LIGHT, DARK }
+enum class ThemeMode { SYSTEM, LIGHT, DARK, AMOLED }
 enum class AppLanguage(val tag: String) {
     SYSTEM(""), NL("nl"), EN("en"), DE("de");
     companion object { fun fromTag(tag: String?): AppLanguage = entries.firstOrNull { it.tag == tag } ?: SYSTEM }
@@ -85,6 +85,27 @@ class Prefs(context: Context) {
     var lastScanNeverSkipped: Int
         get() = sp.getInt("last_scan_never", 0)
         set(v) = sp.edit().putInt("last_scan_never", v).apply()
+
+    var perceptualEnabled: Boolean
+        get() = sp.getBoolean("perceptual_enabled", true)
+        set(v) = sp.edit().putBoolean("perceptual_enabled", v).apply()
+
+    var scheduledEnabled: Boolean
+        get() = sp.getBoolean("scheduled_enabled", false)
+        set(v) = sp.edit().putBoolean("scheduled_enabled", v).apply()
+
+    /** 1 = Monday .. 7 = Sunday (java.time.DayOfWeek.value). */
+    var scheduledWeekday: Int
+        get() = sp.getInt("scheduled_weekday", 1).coerceIn(1, 7)
+        set(v) = sp.edit().putInt("scheduled_weekday", v.coerceIn(1, 7)).apply()
+
+    var lastScheduledRunMs: Long
+        get() = sp.getLong("last_scheduled_run_ms", 0L)
+        set(v) = sp.edit().putLong("last_scheduled_run_ms", v).apply()
+
+    var lastScheduledFreedBytes: Long
+        get() = sp.getLong("last_scheduled_freed_bytes", 0L)
+        set(v) = sp.edit().putLong("last_scheduled_freed_bytes", v).apply()
 
     fun thresholds(): Thresholds = Thresholds(
         minAgeDaysSetting = minAgeDaysSetting,

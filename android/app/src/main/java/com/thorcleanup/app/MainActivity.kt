@@ -23,7 +23,45 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.tween
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -33,7 +71,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.core.content.ContextCompat
@@ -60,6 +97,9 @@ import com.thorcleanup.app.ui.SettingsScreen
 import com.thorcleanup.app.ui.SortMode
 import com.thorcleanup.app.ui.ThorTheme
 import com.thorcleanup.app.ui.TrashScreen
+import com.thorcleanup.app.ui.MoreScreen
+import com.thorcleanup.app.ui.StorageAnalysisScreen
+import com.thorcleanup.app.schedule.ScheduledCleanup
 import com.thorcleanup.app.ui.TrashUiEntry
 import com.thorcleanup.app.update.UpdateService
 import com.thorcleanup.app.update.UpdateStatus
@@ -69,8 +109,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 enum class Screen { ONBOARDING, DASHBOARD, RESULTS, DETAIL, CONFIRM, RESULT, TRASH, SETTINGS }
+enum class Tab { OVERZICHT, RESULTATEN, OPSLAG, MEER }
 
 class MainActivity : ComponentActivity() {
+    var pendingNav by mutableStateOf<String?>(null)
+
     override fun attachBaseContext(newBase: Context) {
         val langTag = newBase.getSharedPreferences("thorcleanup", Context.MODE_PRIVATE).getString("app_language", "") ?: ""
         val wrapped = if (langTag.isNotBlank() && Build.VERSION.SDK_INT < 33) {
@@ -83,8 +126,25 @@ class MainActivity : ComponentActivity() {
     }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        pendingNav = intentNav(intent)
         setContent {
-            ThorApp(activity = this)
+            ThorApp(activity = this, pendingNav = pendingNav, onConsumeNav = { pendingNav = null })
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        pendingNav = intentNav(intent)
+    }
+
+    private fun intentNav(i: Intent?): String? {
+        if (i == null) return null
+        return when (i.getStringExtra("shortcut")) {
+            "scan" -> "scan"
+            "trash" -> "trash"
+            "analyzer" -> "analyzer"
+            else -> if (i.getBooleanExtra("open_results", false)) "results" else null
         }
     }
 }
@@ -152,19 +212,20 @@ fun otherAppCaches(ctx: Context): List<Pair<String, Long>> {
 }
 
 @Composable
-fun ThorApp(activity: ComponentActivity) {
+fun ThorApp(activity: ComponentActivity, pendingNav: String? = null, onConsumeNav: () -> Unit = {}) {
     val ctx = LocalContext.current
     val prefs = remember { Prefs(ctx) }
     val trashActions = remember { TrashActions(ctx, prefs) }
     val scanner = remember { Scanner(ctx, prefs) }
     val scope = rememberCoroutineScope()
     val lifecycleOwner = LocalLifecycleOwner.current
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
 
     var themeMode by remember { mutableStateOf(prefs.themeMode) }
     var exampleMode by remember { mutableStateOf(prefs.exampleMode) }
-    var screen by remember {
-        mutableStateOf(if (prefs.onboardingDone) Screen.DASHBOARD else Screen.ONBOARDING)
-    }
+    var onboarding by remember { mutableStateOf(!prefs.onboardingDone) }
+    var tab by remember { mutableStateOf(Tab.OVERZICHT) }
+    var sub by remember { mutableStateOf<Screen?>(null) }
     var findings by remember { mutableStateOf<List<Finding>>(emptyList()) }
     var selectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var neverSkipped by remember { mutableStateOf(prefs.lastScanNeverSkipped) }
@@ -191,6 +252,9 @@ fun ThorApp(activity: ComponentActivity) {
     var outcome by remember { mutableStateOf(Outcome()) }
     var lastSelectedTotal by remember { mutableStateOf(0) }
     var trashVersion by remember { mutableStateOf(0) }
+    var perceptualPref by remember { mutableStateOf(prefs.perceptualEnabled) }
+    var scheduledPref by remember { mutableStateOf(prefs.scheduledEnabled) }
+    var scheduledWeekdayPref by remember { mutableStateOf(prefs.scheduledWeekday) }
     var confirmPref by remember { mutableStateOf(prefs.confirmBeforeMove) }
     var notifPref by remember { mutableStateOf(prefs.notificationsEnabled) }
     var minAgePref by remember { mutableStateOf(prefs.minAgeDaysSetting) }
@@ -202,6 +266,7 @@ fun ThorApp(activity: ComponentActivity) {
     var pendingDirectResults by remember { mutableStateOf<Pair<Int, List<Pair<Finding?, LocalizedReason>>>>(0 to emptyList()) }
     var pendingSkipped by remember { mutableStateOf<List<Pair<Finding, LocalizedReason>>>(emptyList()) }
     var pendingRestoreEntries by remember { mutableStateOf<List<TrashLogEntry>>(emptyList()) }
+    var pendingDirectBytes by remember { mutableStateOf(0L) }
 
     // Vernieuw permissiestatus bij onResume (ook in Instellingen).
     DisposableEffect(lifecycleOwner) {
@@ -260,12 +325,12 @@ fun ThorApp(activity: ComponentActivity) {
             outcome = if (ok) {
                 prefs.removeTrashLog(entries.map { it.uri }.toSet())
                 trashVersion++
-                Outcome(restored = entries.size)
+                Outcome(restored = entries.size, movedBytes = entries.sumOf { it.sizeBytes })
             } else {
                 Outcome(cancelledByUser = true, skipped = entries.map { e -> Finding(e.uri, e.name, e.displayPath, e.sizeBytes, e.modifiedMs, "duplicates", Risk.REVIEW, R.string.reason_duplicate, emptyList(), 0, false, null, SourceType.SAF) to LocalizedReason(R.string.outcome_restore_cancelled_system) })
             }
             lastSelectedTotal = entries.size
-            screen = Screen.RESULT
+            sub = Screen.RESULT
             return@rememberLauncherForActivityResult
         }
         val batch = pendingTrashFindings
@@ -285,6 +350,7 @@ fun ThorApp(activity: ComponentActivity) {
             Outcome(
                 movedToTrash = batch.size, directDeleted = directOk,
                 failed = directFailed, skipped = skipped,
+                movedBytes = batch.sumOf { it.sizeBytes } + pendingDirectBytes,
             )
         } else {
             Outcome(
@@ -294,7 +360,7 @@ fun ThorApp(activity: ComponentActivity) {
                 cancelledByUser = !ok,
             )
         }
-        screen = Screen.RESULT
+        sub = Screen.RESULT
     }
 
     fun launchTrashSender(sender: IntentSender) {
@@ -322,6 +388,8 @@ fun ThorApp(activity: ComponentActivity) {
                 // Verse scan selecteert alleen VEILIG-categorieën vooraf.
                 selectedIds = findings.filter { it.risk == Risk.SAFE }.map { it.id }.toSet()
                 scanning = false
+                // Haptiek-moment 1/3: scan klaar (Confirm; LongPress-fallback indien Confirm niet compileert).
+                runCatching { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress) }
             }
             return
         }
@@ -343,6 +411,7 @@ fun ThorApp(activity: ComponentActivity) {
                 prefs.lastScanSafCount = res.safCount
                 prefs.lastScanNeverSkipped = neverSkipped
                 selectedIds = findings.filter { it.risk == Risk.SAFE }.map { it.id }.toSet()
+                runCatching { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress) }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 scanLabelRes = R.string.scan_stopped; scanLabelArg = null
             } catch (e: Exception) {
@@ -358,11 +427,12 @@ fun ThorApp(activity: ComponentActivity) {
         if (exampleMode) {
             lastSelectedTotal = valid.size + skipped.size
             outcome = Outcome(exampleBlocked = true)
-            screen = Screen.RESULT
+            sub = Screen.RESULT
             return
         }
         // Actielaag: NOOIT nooit — dubbele check in TrashActions.revalidate zat al in ConfirmScreen,
         // hier nogmaals bewaken.
+        // Haptiek-moment: verplaats-knop (Confirm vóór systeemscherm; in UI-laag ook via LocalHapticFeedback elders).
         val safeValid = valid.filter { it.risk != Risk.NEVER }
         val extraSkipped = valid.filter { it.risk == Risk.NEVER }.map { it to LocalizedReason(R.string.skip_never_denylist) }
         val allSkipped = skipped + extraSkipped
@@ -386,8 +456,8 @@ fun ThorApp(activity: ComponentActivity) {
             val movedIds = directIds
             findings = findings.filter { it.id !in movedIds }
             selectedIds = selectedIds - movedIds
-            outcome = Outcome(directDeleted = directOk, failed = directFailed, skipped = allSkippedOut)
-            screen = Screen.RESULT
+            outcome = Outcome(directDeleted = directOk, failed = directFailed, skipped = allSkippedOut, movedBytes = direct.sumOf { it.sizeBytes })
+            sub = Screen.RESULT
             return
         }
         val uris = trashable.mapNotNull { runCatching { Uri.parse(it.id) }.getOrNull() }
@@ -396,10 +466,12 @@ fun ThorApp(activity: ComponentActivity) {
             outcome = Outcome(
                 directDeleted = directOk, failed = directFailed,
                 skipped = allSkippedOut + trashable.map { it to LocalizedReason(R.string.outcome_trash_unavailable) },
+                movedBytes = direct.sumOf { it.sizeBytes },
             )
-            screen = Screen.RESULT
+            sub = Screen.RESULT
             return
         }
+        pendingDirectBytes = direct.sumOf { it.sizeBytes }
         pendingTrashFindings = trashable
         pendingDirectResults = directOk to directFailed
         pendingSkipped = allSkippedOut.map { (f, why) -> (f ?: return@map null) to why }.filterNotNull()
@@ -415,7 +487,7 @@ fun ThorApp(activity: ComponentActivity) {
             outcome = Outcome(exampleBlocked = exampleMode, skipped = entries.map { e ->
                 Finding(e.uri, e.name, e.displayPath, e.sizeBytes, e.modifiedMs, "duplicates", Risk.REVIEW, R.string.reason_duplicate, emptyList(), 0, false, null, SourceType.SAF) to LocalizedReason(R.string.outcome_restore_not_done)
             })
-            screen = Screen.RESULT
+            sub = Screen.RESULT
             return
         }
         val uris = entries.mapNotNull { runCatching { Uri.parse(it.uri) }.getOrNull() }
@@ -425,7 +497,7 @@ fun ThorApp(activity: ComponentActivity) {
             outcome = Outcome(skipped = entries.map { e ->
                 Finding(e.uri, e.name, e.displayPath, e.sizeBytes, e.modifiedMs, "duplicates", Risk.REVIEW, R.string.reason_duplicate, emptyList(), 0, false, null, SourceType.SAF) to LocalizedReason(R.string.outcome_restore_unavailable)
             })
-            screen = Screen.RESULT
+            sub = Screen.RESULT
             return
         }
         pendingRestoreEntries = entries
@@ -498,10 +570,24 @@ fun ThorApp(activity: ComponentActivity) {
 
     val dark = com.thorcleanup.app.ui.isDark(themeMode)
 
+    // Shortcut / notificatie-navigatie
+    LaunchedEffect(pendingNav) {
+        val nav = pendingNav ?: return@LaunchedEffect
+        when (nav) {
+            "scan" -> {
+                if (!onboarding) { tab = Tab.OVERZICHT; sub = null; doScan() }
+            }
+            "trash" -> if (!onboarding) { tab = Tab.MEER; sub = Screen.TRASH }
+            "analyzer" -> if (!onboarding) { tab = Tab.OPSLAG; sub = null }
+            "results" -> if (!onboarding) { tab = Tab.RESULTATEN; sub = null }
+        }
+        onConsumeNav()
+    }
+
     ThorTheme(themeMode) {
         Surface(Modifier.fillMaxSize(), color = androidx.compose.material3.MaterialTheme.colorScheme.background) {
-            when (screen) {
-                Screen.ONBOARDING -> OnboardingScreen(
+            if (onboarding) {
+                OnboardingScreen(
                     appLanguage = appLanguage, onLanguageChange = { applyLanguage(it) },
                     hasMediaPermission = mediaGranted,
                     safTreeCount = safTrees.size,
@@ -528,220 +614,352 @@ fun ThorApp(activity: ComponentActivity) {
                         if (lastScanMs == 0L) lastScanMs = System.currentTimeMillis()
                         lastScanScopes = listOf(ScopeKind.EXAMPLE_PREVIEW); lastScanSafCount = 0
                         incomplete = false
-                        screen = Screen.DASHBOARD
+                        onboarding = false
                     },
                     onDone = {
                         prefs.onboardingDone = true
                         exampleMode = false; prefs.exampleMode = false
-                        screen = Screen.DASHBOARD
+                        onboarding = false
                     },
                 )
-
-                Screen.DASHBOARD -> DashboardScreen(
-                    freeBytes = freeBytes, totalBytes = totalBytes,
-                    lastScanMs = lastScanMs, scopes = lastScanScopes, safCount = lastScanSafCount,
-                    countSafe = findings.count { it.risk == Risk.SAFE },
-                    countReview = findings.count { it.risk == Risk.REVIEW },
-                    neverSkipped = neverSkipped,
-                    scanning = scanning, progress = scanProgress, progressLabelRes = scanLabelRes, progressLabelArg = scanLabelArg,
-                    limitedAccess = !mediaGranted,
-                    incompleteBanner = incomplete,
-                    exampleMode = exampleMode, dark = dark,
-                    updateBannerVersion = if (!updateBannerDismissed && updateStatus is UpdateStatus.Available) (updateStatus as UpdateStatus.Available).version else null,
-                    onViewUpdate = { screen = Screen.SETTINGS },
-                    onDismissUpdateBanner = { updateBannerDismissed = true },
-                    onScan = { doScan() },
-                    onStop = { scanJob?.cancel(); scanning = false; scanLabelRes = R.string.scan_stopped; scanLabelArg = null },
-                    onResults = { screen = Screen.RESULTS },
-                    onTrash = { screen = Screen.TRASH },
-                    onSettings = { screen = Screen.SETTINGS },
-                )
-
-                Screen.RESULTS -> {
-                    val summaries = buildSummaries(findings, neverSkipped)
-                    val neverSample = findings.firstOrNull { it.risk == Risk.NEVER }
-                    ResultsScreen(
-                        summaries = summaries,
-                        neverCount = neverSkipped,
-                        neverSample = neverSample,
-                        filter = resultsFilter, onFilterChange = { resultsFilter = it },
-                        search = resultsSearch, onSearchChange = { resultsSearch = it },
-                        onCategory = { detailCategory = it; screen = Screen.DETAIL },
-                        selectedCount = selectedIds.size,
-                        onViewSelection = { screen = Screen.CONFIRM },
-                        incomplete = incomplete,
-                        showThumbnailsHint = !allFilesGranted,
-                        exampleMode = exampleMode, dark = dark,
-                        hasUsageAccess = usageGranted,
-                        otherAppCaches = remember(usageGranted, trashVersion) { otherAppCaches(ctx) },
-                        onOpenUsageAccessSettings = {
-                            activity.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
-                        },
-                        onOpenAppDetails = { pkg ->
-                            activity.startActivity(
-                                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$pkg"))
-                            )
-                        },
-                        onBack = { screen = Screen.DASHBOARD },
-                    )
-                }
-
-                Screen.DETAIL -> {
-                    val itemsAll = findings.filter { it.categoryId == detailCategory }
-                    val q = resultsSearch.trim()
-                    val items = if (q.isBlank()) itemsAll else itemsAll.filter {
-                        it.name.contains(q, true) || it.displayPath.contains(q, true)
+            } else {
+                BackHandler(enabled = sub != null || tab != Tab.OVERZICHT) {
+                    when {
+                        sub == Screen.DETAIL || sub == Screen.CONFIRM -> { sub = null; tab = Tab.RESULTATEN }
+                        sub == Screen.RESULT -> { sub = null; tab = Tab.OVERZICHT }
+                        sub == Screen.TRASH || sub == Screen.SETTINGS -> { sub = null; tab = Tab.MEER }
+                        sub != null -> sub = null
+                        else -> tab = Tab.OVERZICHT
                     }
-                    val risk = itemsAll.firstOrNull()?.risk ?: Risk.REVIEW
-                    DetailScreen(
-                        categoryLabel = stringResourceCompat(detailCategory),
-                        categoryId = detailCategory,
-                        items = items,
-                        totalInCategory = itemsAll.size,
-                        selectedIds = selectedIds,
-                        onToggle = { f, checked ->
-                            // NOOIT nooit selecteerbaar — ook niet via deze laag.
-                            if (f.risk != Risk.NEVER) {
-                                selectedIds = if (checked) selectedIds + f.id else selectedIds - f.id
+                }
+                val reclaimableBytes = findings.filter { it.risk == Risk.SAFE || it.risk == Risk.REVIEW }.sumOf { it.sizeBytes }
+                Scaffold(
+                    bottomBar = {
+                        Column(Modifier.fillMaxWidth()) {
+                            if (scanning) {
+                                val label = if (scanLabelRes != 0) {
+                                    if (scanLabelArg != null) ctx.getString(scanLabelRes, scanLabelArg) else ctx.getString(scanLabelRes)
+                                } else ""
+                                Surface(color = androidx.compose.material3.MaterialTheme.colorScheme.surfaceVariant, shadowElevation = 4.dp) {
+                                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
+                                        Column(Modifier.weight(1f)) {
+                                            Text(label, style = androidx.compose.material3.MaterialTheme.typography.bodySmall, maxLines = 1)
+                                            Box(Modifier.fillMaxWidth().heightIn(min = 6.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(3.dp)).background(androidx.compose.ui.graphics.Color.White.copy(alpha = 0.5f))) {
+                                                Box(Modifier.fillMaxWidth(scanProgress.coerceIn(0f, 1f)).heightIn(min = 6.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(3.dp)).background(Brush.horizontalGradient(listOf(Color(0xFFFFD83D), Color(0xFFFFB300)))))
+                                            }
+                                        }
+                                        IconButton(onClick = { scanJob?.cancel(); scanning = false; scanLabelRes = R.string.scan_stopped; scanLabelArg = null }) {
+                                            Text(ctx.getString(R.string.common_stop), fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+                                }
                             }
-                        },
-                        onSelectSafe = {
-                            // Alleen VEILIG uit deze categorie; NOOIT nooit.
-                            val safeHere = itemsAll.filter { it.risk == Risk.SAFE }.map { it.id }
-                            selectedIds = selectedIds + safeHere
-                        },
-                        onBack = { screen = Screen.RESULTS },
-                        exampleMode = exampleMode,
-                        nowMs = System.currentTimeMillis(),
-                        risk = risk,
-                        dark = dark,
-                    )
-                }
-
-                Screen.CONFIRM -> {
-                    val selected = findings.filter { it.id in selectedIds && it.risk != Risk.NEVER }
-                    ConfirmScreen(
-                        selected = selected,
-                        neverSkipped = neverSkipped,
-                        exampleMode = exampleMode, dark = dark,
-                        revalidate = { list -> trashActions.revalidate(list, System.currentTimeMillis()) },
-                        onCancel = { screen = Screen.RESULTS },
-                        onConfirm = { valid, skipped -> executeConfirm(valid, skipped) },
-                    )
-                }
-
-                Screen.RESULT -> ResultScreen(
-                    selectedTotal = lastSelectedTotal,
-                    outcome = outcome,
-                    onViewTrash = { screen = Screen.TRASH },
-                    onRestoreLastBatch = {
-                        val log = prefs.trashLog()
-                        val lastBatch = log.maxByOrNull { it.trashedAtMs }?.let { last ->
-                            log.filter { it.batchId == last.batchId && trashActions.uriExists(it.uri) }
-                        } ?: emptyList()
-                        if (lastBatch.isEmpty()) {
-                            lastSelectedTotal = 0
-                            outcome = Outcome(skipped = listOf(null to LocalizedReason(R.string.outcome_no_restorable)))
-                        } else {
-                            restoreEntries(lastBatch)
+                            if (sub == null) {
+                                NavigationBar {
+                                    NavigationBarItem(
+                                        selected = tab == Tab.OVERZICHT,
+                                        onClick = { tab = Tab.OVERZICHT },
+                                        icon = { Icon(Icons.Filled.Home, contentDescription = ctx.getString(R.string.dashboard_title)) },
+                                        label = { Text(ctx.getString(R.string.dashboard_title)) },
+                                    )
+                                    NavigationBarItem(
+                                        selected = tab == Tab.RESULTATEN,
+                                        onClick = { tab = Tab.RESULTATEN },
+                                        icon = {
+                                            BadgedBox(
+                                                badge = {
+                                                    if (selectedIds.isNotEmpty()) {
+                                                        Badge { Text("${selectedIds.size}") }
+                                                    }
+                                                },
+                                            ) { Icon(Icons.AutoMirrored.Filled.List, contentDescription = ctx.getString(R.string.results_title)) }
+                                        },
+                                        label = { Text(ctx.getString(R.string.results_title)) },
+                                    )
+                                    NavigationBarItem(
+                                        selected = tab == Tab.OPSLAG,
+                                        onClick = { tab = Tab.OPSLAG },
+                                        icon = { Icon(Icons.Filled.PhotoLibrary, contentDescription = ctx.getString(R.string.nav_storage)) },
+                                        label = { Text(ctx.getString(R.string.nav_storage)) },
+                                    )
+                                    NavigationBarItem(
+                                        selected = tab == Tab.MEER,
+                                        onClick = { tab = Tab.MEER },
+                                        icon = {
+                                            BadgedBox(
+                                                badge = {
+                                                    if (updateStatus is UpdateStatus.Available) Badge { Text("•") }
+                                                },
+                                            ) { Icon(Icons.Filled.MoreHoriz, contentDescription = ctx.getString(R.string.nav_more)) }
+                                        },
+                                        label = { Text(ctx.getString(R.string.nav_more)) },
+                                    )
+                                }
+                            }
                         }
                     },
-                    onBackToOverview = { screen = Screen.DASHBOARD },
-                )
-
-                Screen.TRASH -> {
-                    val entries = remember(trashVersion, screen) {
-                        prefs.trashLog().map { e ->
-                            TrashUiEntry(e, exists = if (exampleMode) false else trashActions.uriExists(e.uri))
-                        }.reversed()
+                ) { padding ->
+                    Box(Modifier.fillMaxSize().padding(padding)) {
+                        AnimatedContent(
+                            targetState = sub?.name ?: tab.name,
+                            transitionSpec = {
+                                val reduce = false
+                                if (sub != null) {
+                                    (slideInHorizontally { it / 3 } + fadeIn(tween(300))) togetherWith (slideOutHorizontally { -it / 3 } + fadeOut(tween(300)))
+                                } else {
+                                    fadeIn(tween(200)) togetherWith fadeOut(tween(200))
+                                }
+                            },
+                            label = "nav",
+                        ) { state ->
+                            val effSub = runCatching { Screen.valueOf(state) }.getOrNull()?.takeIf { it == Screen.DETAIL || it == Screen.CONFIRM || it == Screen.RESULT || it == Screen.TRASH || it == Screen.SETTINGS }
+                            when (effSub) {
+                                Screen.DETAIL -> {
+                                    val itemsAll = findings.filter { it.categoryId == detailCategory }
+                                    val q = resultsSearch.trim()
+                                    val items = if (q.isBlank()) itemsAll else itemsAll.filter {
+                                        it.name.contains(q, true) || it.displayPath.contains(q, true)
+                                    }
+                                    val risk = itemsAll.firstOrNull()?.risk ?: Risk.REVIEW
+                                    DetailScreen(
+                                        categoryLabel = stringResourceCompat(detailCategory),
+                                        categoryId = detailCategory,
+                                        items = items,
+                                        totalInCategory = itemsAll.size,
+                                        selectedIds = selectedIds,
+                                        onToggle = { f, checked ->
+                                            if (f.risk != Risk.NEVER) {
+                                                selectedIds = if (checked) selectedIds + f.id else selectedIds - f.id
+                                            }
+                                        },
+                                        onSelectSafe = {
+                                            val safeHere = itemsAll.filter { it.risk == Risk.SAFE }.map { it.id }
+                                            selectedIds = selectedIds + safeHere
+                                        },
+                                        onBack = { sub = null },
+                                        exampleMode = exampleMode,
+                                        nowMs = System.currentTimeMillis(),
+                                        risk = risk,
+                                        dark = dark,
+                                    )
+                                }
+                                Screen.CONFIRM -> {
+                                    val selected = findings.filter { it.id in selectedIds && it.risk != Risk.NEVER }
+                                    ConfirmScreen(
+                                        selected = selected,
+                                        neverSkipped = neverSkipped,
+                                        exampleMode = exampleMode, dark = dark,
+                                        revalidate = { list -> trashActions.revalidate(list, System.currentTimeMillis()) },
+                                        onCancel = { sub = null; tab = Tab.RESULTATEN },
+                                        onConfirm = { valid, skipped -> executeConfirm(valid, skipped) },
+                                    )
+                                }
+                                Screen.RESULT -> ResultScreen(
+                                    selectedTotal = lastSelectedTotal,
+                                    outcome = outcome,
+                                    onViewTrash = { tab = Tab.MEER; sub = Screen.TRASH },
+                                    onRestoreLastBatch = {
+                                        val log = prefs.trashLog()
+                                        val lastBatch = log.maxByOrNull { it.trashedAtMs }?.let { last ->
+                                            log.filter { it.batchId == last.batchId && trashActions.uriExists(it.uri) }
+                                        } ?: emptyList()
+                                        if (lastBatch.isEmpty()) {
+                                            lastSelectedTotal = 0
+                                            outcome = Outcome(skipped = listOf(null to LocalizedReason(R.string.outcome_no_restorable)))
+                                        } else {
+                                            restoreEntries(lastBatch)
+                                        }
+                                    },
+                                    onBackToOverview = { sub = null; tab = Tab.OVERZICHT },
+                                )
+                                Screen.TRASH -> {
+                                    val entries = remember(trashVersion, sub) {
+                                        prefs.trashLog().map { e ->
+                                            TrashUiEntry(e, exists = if (exampleMode) false else trashActions.uriExists(e.uri))
+                                        }.reversed()
+                                    }
+                                    TrashScreen(
+                                        entries = entries,
+                                        exampleMode = exampleMode,
+                                        onRestore = { restoreEntries(listOf(it.entry)) },
+                                        onRestoreLastBatch = {
+                                            val log = prefs.trashLog()
+                                            val lastBatch = log.maxByOrNull { it.trashedAtMs }?.let { last ->
+                                                log.filter { it.batchId == last.batchId && trashActions.uriExists(it.uri) }
+                                            } ?: emptyList()
+                                            if (lastBatch.isNotEmpty()) restoreEntries(lastBatch)
+                                        },
+                                        onBack = { sub = null; tab = Tab.MEER },
+                                    )
+                                }
+                                Screen.SETTINGS -> SettingsScreen(
+                                    appLanguage = appLanguage, onLanguageChange = { applyLanguage(it) },
+                                    currentVersion = currentVersion, updateStatus = updateStatus, lastCheckedMs = lastUpdateCheckMs,
+                                    onCheckUpdate = { checkForUpdates(manual = true) },
+                                    onDownloadUpdate = { downloadUpdate() },
+                                    onInstallUpdate = { installUpdate() },
+                                    canRequestInstalls = UpdateService.canRequestInstalls(ctx),
+                                    onAllowInstallSettings = {
+                                        activity.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + ctx.packageName)))
+                                    },
+                                    themeLabel = themeMode.name,
+                                    onThemeChange = { label ->
+                                        runCatching { ThemeMode.valueOf(label) }.getOrNull()?.let {
+                                            themeMode = it; prefs.themeMode = it
+                                        }
+                                    },
+                                    confirmBeforeMove = confirmPref,
+                                    onConfirmBeforeMoveChange = { prefs.confirmBeforeMove = it; confirmPref = it },
+                                    notificationsOn = notifPref,
+                                    onNotificationsChange = { v ->
+                                        prefs.notificationsEnabled = v; notifPref = v
+                                        if (v && Build.VERSION.SDK_INT >= 33 && !notifGranted(ctx)) {
+                                            mediaPermLauncher.launch(arrayOf(Manifest.permission.POST_NOTIFICATIONS))
+                                        }
+                                        trashVersion++
+                                    },
+                                    minAgeDays = minAgePref,
+                                    onMinAgeChange = { prefs.minAgeDaysSetting = it; minAgePref = it },
+                                    minSizeMb = minSizePref,
+                                    onMinSizeChange = { prefs.minSizeMbSetting = it; minSizePref = it },
+                                    hasMediaPermission = mediaGranted, hasAllFiles = allFilesGranted,
+                                    hasUsageAccess = usageGranted, notifGranted = notifIsGranted,
+                                    safTreeLabels = safTrees.map { it to safDisplayName(it) },
+                                    onPickSaf = { pickSaf() },
+                                    onRevokeSaf = { uriStr ->
+                                        runCatching {
+                                            ctx.contentResolver.releasePersistableUriPermission(
+                                                Uri.parse(uriStr),
+                                                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                                            )
+                                        }
+                                        val updated = prefs.safTreeUris - uriStr
+                                        prefs.safTreeUris = updated
+                                        safTrees = updated
+                                    },
+                                    onOpenMediaSettings = {
+                                        activity.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + ctx.packageName)))
+                                    },
+                                    onOpenAllFilesSettings = { openAllFilesSettings(activity) },
+                                    onOpenUsageAccessSettings = {
+                                        activity.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+                                    },
+                                    onOpenNotificationSettings = {
+                                        activity.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName))
+                                    },
+                                    onBack = { sub = null; tab = Tab.MEER },
+                                    onResetOnboarding = {
+                                        prefs.onboardingDone = false
+                                        onboarding = true
+                                    },
+                                    excludedNamesText = excludedPref,
+                                    onExcludedSave = { text ->
+                                        val set = text.lines().map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+                                        prefs.excludedNames = set
+                                        excludedPref = text
+                                    },
+                                    logText = prefs.logText(ctx),
+                                    perceptualOn = perceptualPref,
+                                    onPerceptualChange = { v -> prefs.perceptualEnabled = v; perceptualPref = v },
+                                    scheduledOn = scheduledPref,
+                                    onScheduledChange = { v ->
+                                        prefs.scheduledEnabled = v; scheduledPref = v
+                                        if (v) ScheduledCleanup.schedule(ctx) else ScheduledCleanup.cancel(ctx)
+                                    },
+                                    scheduledWeekday = scheduledWeekdayPref,
+                                    onScheduledWeekdayChange = { v ->
+                                        prefs.scheduledWeekday = v; scheduledWeekdayPref = v
+                                        if (scheduledPref) ScheduledCleanup.schedule(ctx)
+                                    },
+                                    lastScheduledRunMs = prefs.lastScheduledRunMs,
+                                    lastScheduledFreedBytes = prefs.lastScheduledFreedBytes,
+                                )
+                                else -> when (runCatching { Tab.valueOf(state) }.getOrNull() ?: Tab.OVERZICHT) {
+                                    Tab.OVERZICHT -> DashboardScreen(
+                                        freeBytes = freeBytes, totalBytes = totalBytes,
+                                        lastScanMs = lastScanMs, scopes = lastScanScopes, safCount = lastScanSafCount,
+                                        countSafe = findings.count { it.risk == Risk.SAFE },
+                                        countReview = findings.count { it.risk == Risk.REVIEW },
+                                        neverSkipped = neverSkipped,
+                                        scanning = scanning, progress = scanProgress, progressLabelRes = scanLabelRes, progressLabelArg = scanLabelArg,
+                                        limitedAccess = !mediaGranted,
+                                        incompleteBanner = incomplete,
+                                        exampleMode = exampleMode, dark = dark,
+                                        updateBannerVersion = if (!updateBannerDismissed && updateStatus is UpdateStatus.Available) (updateStatus as UpdateStatus.Available).version else null,
+                                        onViewUpdate = { tab = Tab.MEER; sub = Screen.SETTINGS },
+                                        onDismissUpdateBanner = { updateBannerDismissed = true },
+                                        onScan = { doScan() },
+                                        onStop = { scanJob?.cancel(); scanning = false; scanLabelRes = R.string.scan_stopped; scanLabelArg = null },
+                                        onResults = { tab = Tab.RESULTATEN },
+                                        onTrash = { tab = Tab.MEER; sub = Screen.TRASH },
+                                        onSettings = { tab = Tab.MEER; sub = Screen.SETTINGS },
+                                        onUpdates = { tab = Tab.MEER; sub = Screen.SETTINGS },
+                                        reclaimableBytes = reclaimableBytes,
+                                        trashCount = prefs.trashLog().size,
+                                        currentVersion = currentVersion,
+                                    )
+                                    Tab.RESULTATEN -> {
+                                        val summaries = buildSummaries(findings, neverSkipped)
+                                        val neverSample = findings.firstOrNull { it.risk == Risk.NEVER }
+                                        ResultsScreen(
+                                            summaries = summaries,
+                                            neverCount = neverSkipped,
+                                            neverSample = neverSample,
+                                            filter = resultsFilter, onFilterChange = { resultsFilter = it },
+                                            search = resultsSearch, onSearchChange = { resultsSearch = it },
+                                            onCategory = { detailCategory = it; sub = Screen.DETAIL },
+                                            selectedCount = selectedIds.size,
+                                            onViewSelection = { sub = Screen.CONFIRM },
+                                            incomplete = incomplete,
+                                            showThumbnailsHint = !allFilesGranted,
+                                            exampleMode = exampleMode, dark = dark,
+                                            hasUsageAccess = usageGranted,
+                                            otherAppCaches = remember(usageGranted, trashVersion) { otherAppCaches(ctx) },
+                                            onOpenUsageAccessSettings = {
+                                                activity.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+                                            },
+                                            onOpenAppDetails = { pkg ->
+                                                activity.startActivity(
+                                                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$pkg"))
+                                                )
+                                            },
+                                            onBack = { tab = Tab.OVERZICHT },
+                                        )
+                                    }
+                                    Tab.OPSLAG -> StorageAnalysisScreen(
+                                        hasMediaPermission = mediaGranted,
+                                        hasUsageAccess = usageGranted,
+                                        onOpenUsageAccessSettings = {
+                                            activity.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+                                        },
+                                        onOpenAppDetails = { pkg ->
+                                            activity.startActivity(
+                                                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$pkg"))
+                                            )
+                                        },
+                                        onOpenInResults = { frag ->
+                                            resultsSearch = frag
+                                            tab = Tab.RESULTATEN
+                                        },
+                                    )
+                                    Tab.MEER -> MoreScreen(
+                                        currentVersion = currentVersion,
+                                        updateAvailableVersion = if (updateStatus is UpdateStatus.Available) (updateStatus as UpdateStatus.Available).version else null,
+                                        trashCount = prefs.trashLog().size,
+                                        onTrash = { sub = Screen.TRASH },
+                                        onSettings = { sub = Screen.SETTINGS },
+                                        onStorage = { tab = Tab.OPSLAG },
+                                    )
+                                }
+                            }
+                        }
                     }
-                    TrashScreen(
-                        entries = entries,
-                        exampleMode = exampleMode,
-                        onRestore = { restoreEntries(listOf(it.entry)) },
-                        onRestoreLastBatch = {
-                            val log = prefs.trashLog()
-                            val lastBatch = log.maxByOrNull { it.trashedAtMs }?.let { last ->
-                                log.filter { it.batchId == last.batchId && trashActions.uriExists(it.uri) }
-                            } ?: emptyList()
-                            if (lastBatch.isNotEmpty()) restoreEntries(lastBatch)
-                        },
-                        onBack = { screen = Screen.DASHBOARD },
-                    )
                 }
-
-                Screen.SETTINGS -> SettingsScreen(
-                    appLanguage = appLanguage, onLanguageChange = { applyLanguage(it) },
-                    currentVersion = currentVersion, updateStatus = updateStatus, lastCheckedMs = lastUpdateCheckMs,
-                    onCheckUpdate = { checkForUpdates(manual = true) },
-                    onDownloadUpdate = { downloadUpdate() },
-                    onInstallUpdate = { installUpdate() },
-                    canRequestInstalls = UpdateService.canRequestInstalls(ctx),
-                    onAllowInstallSettings = {
-                        activity.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + ctx.packageName)))
-                    },
-                    themeLabel = themeMode.name,
-                    onThemeChange = { label ->
-                        runCatching { ThemeMode.valueOf(label) }.getOrNull()?.let {
-                            themeMode = it; prefs.themeMode = it
-                        }
-                    },
-                    confirmBeforeMove = confirmPref,
-                    onConfirmBeforeMoveChange = { prefs.confirmBeforeMove = it; confirmPref = it },
-                    notificationsOn = notifPref,
-                    onNotificationsChange = { v ->
-                        prefs.notificationsEnabled = v; notifPref = v
-                        if (v && Build.VERSION.SDK_INT >= 33 && !notifGranted(ctx)) {
-                            mediaPermLauncher.launch(arrayOf(Manifest.permission.POST_NOTIFICATIONS))
-                        }
-                        trashVersion++
-                    },
-                    minAgeDays = minAgePref,
-                    onMinAgeChange = { prefs.minAgeDaysSetting = it; minAgePref = it },
-                    minSizeMb = minSizePref,
-                    onMinSizeChange = { prefs.minSizeMbSetting = it; minSizePref = it },
-                    hasMediaPermission = mediaGranted, hasAllFiles = allFilesGranted,
-                    hasUsageAccess = usageGranted, notifGranted = notifIsGranted,
-                    safTreeLabels = safTrees.map { it to safDisplayName(it) },
-                    onPickSaf = { pickSaf() },
-                    onRevokeSaf = { uriStr ->
-                        runCatching {
-                            ctx.contentResolver.releasePersistableUriPermission(
-                                Uri.parse(uriStr),
-                                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-                            )
-                        }
-                        val updated = prefs.safTreeUris - uriStr
-                        prefs.safTreeUris = updated
-                        safTrees = updated
-                    },
-                    onOpenMediaSettings = {
-                        activity.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + ctx.packageName)))
-                    },
-                    onOpenAllFilesSettings = { openAllFilesSettings(activity) },
-                    onOpenUsageAccessSettings = {
-                        activity.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
-                    },
-                    onOpenNotificationSettings = {
-                        activity.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName))
-                    },
-                    onBack = { screen = Screen.DASHBOARD },
-                    onResetOnboarding = {
-                        prefs.onboardingDone = false
-                        screen = Screen.ONBOARDING
-                    },
-                    excludedNamesText = excludedPref,
-                    onExcludedSave = { text ->
-                        val set = text.lines().map { it.trim() }.filter { it.isNotEmpty() }.toSet()
-                        prefs.excludedNames = set
-                        excludedPref = text
-                    },
-                    logText = prefs.logText(ctx),
-                )
             }
         }
     }
 }
+
 
 @Composable
 private fun stringResourceCompat(categoryId: String): String =

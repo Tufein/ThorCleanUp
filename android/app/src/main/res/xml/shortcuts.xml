@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="scan"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_scan"
+        android:shortcutLongLabel="@string/shortcut_scan">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.thorcleanup.app"
+            android:targetClass="com.thorcleanup.app.MainActivity">
+            <extra android:name="shortcut" android:value="scan" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="trash"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_trash"
+        android:shortcutLongLabel="@string/shortcut_trash">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.thorcleanup.app"
+            android:targetClass="com.thorcleanup.app.MainActivity">
+            <extra android:name="shortcut" android:value="trash" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="storage"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_storage"
+        android:shortcutLongLabel="@string/shortcut_storage">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.thorcleanup.app"
+            android:targetClass="com.thorcleanup.app.MainActivity">
+            <extra android:name="shortcut" android:value="analyzer" />
+        </intent>
+    </shortcut>
+</shortcuts>

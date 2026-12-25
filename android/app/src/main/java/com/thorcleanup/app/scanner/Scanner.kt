@@ -21,6 +21,12 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.security.MessageDigest
+import android.graphics.BitmapFactory
+
+data class MediaRaw(
+    val id: String, val uri: Uri, val name: String, val displayPath: String,
+    val sizeBytes: Long, val modifiedMs: Long, val kind: String,
+)
 
 data class ScanResult(
     val findings: List<Finding>,
@@ -137,6 +143,8 @@ class Scanner(private val context: Context, private val prefs: Prefs) {
         // 3) MediaStore.
         val mediaItems = mutableListOf<Finding>() // ruwe items voor duplicaten-hash
         val dupRaw = mutableListOf<Triple<Finding, Uri, Long>>() // finding, uri, size
+        val allMedia = mutableListOf<MediaRaw>() // ONAFHANKELIJK van Classifier-candidates (exacte duplicaten-fix)
+        var hashCapExceeded = false
         if (hasMediaPermission) {
             onProgress(0.38f, com.thorcleanup.app.R.string.scan_media_library)
             val collections: List<Pair<Uri, String>> = buildList {
@@ -145,39 +153,78 @@ class Scanner(private val context: Context, private val prefs: Prefs) {
                 add(Uri.parse("content://media/external/audio/media") to "audio")
             }
             collections.forEach { (base, kind) ->
-                queryMediaStore(base, now, th, excluded, findings, dupRaw, "mediabibliotheek/$kind")
+                queryMediaStore(base, now, th, excluded, findings, dupRaw, "mediabibliotheek/$kind", allMedia, kind)
                 ensureActiveFold()
             }
             // Downloads (RELATIVE_PATH Download/% via MediaStore.Downloads op API 29+).
             try {
                 val downloadsUri = Uri.parse("content://media/external/downloads")
-                queryMediaStore(downloadsUri, now, th, excluded, findings, dupRaw, "Downloads")
+                queryMediaStore(downloadsUri, now, th, excluded, findings, dupRaw, "Downloads", allMedia, "downloads")
                 scopes += com.thorcleanup.app.ScopeKind.MEDIA_LIBRARY
             } catch (e: Exception) {
                 incomplete = true
             }
             onProgress(0.62f, com.thorcleanup.app.R.string.scan_duplicates)
-            // Duplicaten: alleen volledige hash, groeperen op grootte.
+            // Exacte duplicaten: hash-kandidaten ONAFHANKELIJK van Classifier-candidates.
+            // Alle MediaStore-items met size>0 (redelijke limiet) groeperen op SHA-256.
             runCatching {
-                val bySize = dupRaw.filter { it.first.sizeBytes > 0 }.groupBy { it.first.sizeBytes }
+                val cap = 10000
+                if (allMedia.size > cap) { hashCapExceeded = true; incomplete = true }
+                val pool = allMedia.filter { it.sizeBytes > 0 }.take(cap)
+                onProgress(0.64f, com.thorcleanup.app.R.string.scan_hashing)
+                val bySize = pool.groupBy { it.sizeBytes }
                 val dupItems = mutableListOf<DupItem>()
-                val byId = mutableMapOf<String, Finding>()
+                val byId = mutableMapOf<String, MediaRaw>()
                 bySize.values.filter { it.size > 1 }.forEach { group ->
-                    group.forEach { (f, uri, _) ->
+                    group.forEach { raw ->
                         ensureActiveFold()
-                        val hash = sha256(uri)
+                        val hash = sha256(raw.uri)
                         if (hash != null) {
-                            dupItems += DupItem(f.id, f.sizeBytes, hash, f.modifiedMs)
-                            byId[f.id] = f
+                            dupItems += DupItem(raw.id, raw.sizeBytes, hash, raw.modifiedMs)
+                            byId[raw.id] = raw
                         }
                     }
                 }
                 duplicateCandidates(dupItems).forEach { cand ->
-                    val src = byId[cand.id] ?: return@forEach
-                    findings += src.copy(
+                    val raw = byId[cand.id] ?: return@forEach
+                    // Bestaande finding met zelfde id vervangen (anders wint distinctBy de eerste).
+                    findings.removeAll { it.id == raw.id }
+                    findings += Finding(
+                        id = raw.id, name = raw.name, displayPath = raw.displayPath,
+                        sizeBytes = raw.sizeBytes, modifiedMs = raw.modifiedMs,
                         categoryId = Categories.DUPLICATES, risk = Risk.REVIEW,
                         reasonRes = com.thorcleanup.app.R.string.reason_duplicate,
+                        trashableViaMediaStore = true, localPath = null,
+                        sourceType = SourceType.MEDIASTORE,
                     )
+                }
+            }
+            // Perceptuele duplicaten (dHash, REVIEW-only) — alleen Images, cap 2000 nieuwste.
+            if (prefs.perceptualEnabled) {
+                runCatching {
+                    onProgress(0.70f, com.thorcleanup.app.R.string.scan_perceptual)
+                    val images = allMedia.filter { it.kind == "images" && it.sizeBytes > 0 }
+                        .sortedByDescending { it.modifiedMs }.take(2000)
+                    val pItems = mutableListOf<PerceptualItem>()
+                    val rawById = mutableMapOf<String, MediaRaw>()
+                    for (raw in images) {
+                        ensureActiveFold()
+                        val hash = dHashOfImage(raw.uri) ?: continue
+                        pItems += PerceptualItem(raw.id, hash, raw.modifiedMs)
+                        rawById[raw.id] = raw
+                    }
+                    perceptualDuplicateCandidates(pItems).forEach { cand ->
+                        val raw = rawById[cand.id] ?: return@forEach
+                        findings.removeAll { it.id == raw.id }
+                        findings += Finding(
+                            id = raw.id, name = raw.name, displayPath = raw.displayPath,
+                            sizeBytes = raw.sizeBytes, modifiedMs = raw.modifiedMs,
+                            categoryId = Categories.PERCEPTUAL_DUPLICATES, risk = Risk.REVIEW,
+                            reasonRes = com.thorcleanup.app.R.string.reason_perceptual,
+                            trashableViaMediaStore = true, localPath = null,
+                            sourceType = SourceType.MEDIASTORE,
+                        )
+                    }
                 }
             }
         } else {
@@ -185,6 +232,7 @@ class Scanner(private val context: Context, private val prefs: Prefs) {
         }
         mediaItems.hashCode() // (ongebruikt; houdt analyse schoon)
 
+        if (hashCapExceeded) incomplete = true
         // 4) SAF-bomen (zelfgekozen mappen): report-only in v1.
         val trees = prefs.safTreeUris
         if (trees.isNotEmpty()) {
@@ -275,6 +323,27 @@ class Scanner(private val context: Context, private val prefs: Prefs) {
         return if (parentName.isNullOrBlank() || parentName == name) name else "$parentName/$name"
     }
 
+    /** Decode JPEG/PNG gesampled, schaal naar 9x8 grijswaarden, pure dHash. Geen miniaturen (Coil niet gebruikt). */
+    private fun dHashOfImage(uri: Uri): Long? = runCatching {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        var sample = 1
+        while (bounds.outWidth / (sample * 2) >= 72 && bounds.outHeight / (sample * 2) >= 72) sample *= 2
+        val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+        val bmp = context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) } ?: return null
+        val scaled = android.graphics.Bitmap.createScaledBitmap(bmp, 9, 8, true)
+        val pixels = IntArray(72)
+        scaled.getPixels(pixels, 0, 9, 0, 0, 9, 8)
+        val gray = pixels.map { px ->
+            val r = android.graphics.Color.red(px); val g = android.graphics.Color.green(px); val b = android.graphics.Color.blue(px)
+            (r * 299 + g * 587 + b * 114) / 1000
+        }
+        if (scaled !== bmp) scaled.recycle()
+        bmp.recycle()
+        PerceptualHash.dHashFromGray(gray)
+    }.getOrNull()
+
     private fun sha256(uri: Uri): String? = runCatching {
         val md = MessageDigest.getInstance("SHA-256")
         context.contentResolver.openInputStream(uri)?.use { input ->
@@ -296,6 +365,8 @@ class Scanner(private val context: Context, private val prefs: Prefs) {
         out: MutableList<Finding>,
         dupRaw: MutableList<Triple<Finding, Uri, Long>>,
         label: String,
+        allMedia: MutableList<MediaRaw>? = null,
+        kind: String = "media",
     ) {
         val projection = arrayOf(
             "_id", "display_name", "size", "date_modified", "mime_type",
@@ -324,6 +395,9 @@ class Scanner(private val context: Context, private val prefs: Prefs) {
                     val rel = c.getString(relIdx) ?: ""
                     val pending = c.getInt(pendIdx) == 1
                     val displayPath = (rel.ifBlank { "$label/" }) + name
+                    if (allMedia != null && size > 0) {
+                        allMedia += MediaRaw(uri.toString(), uri, name, displayPath, size, modifiedMs, kind)
+                    }
                     val decision = Classifier.classifyMediaStore(
                         name = name, relativePath = rel, sizeBytes = size,
                         modifiedMs = modifiedMs, mimeType = mime, isPending = pending,

@@ -85,6 +85,9 @@ class TrashActions(private val context: Context, private val prefs: Prefs) {
                 "old_apks" -> th.effectiveAgeDays(th.minAgeApkDays)
                 "large_old" -> th.effectiveAgeDays(th.minAgeLargeDays)
                 "thumbnails" -> th.effectiveAgeDays(30)
+                "screenshots" -> th.effectiveAgeDays(th.minAgeScreenshotDays)
+                "large_videos" -> th.effectiveAgeDays(th.minAgeLargeVideoDays)
+                "old_downloads" -> th.effectiveAgeDays(th.minAgeOldDownloadDays)
                 else -> 0
             }
             if (age < minAge) { skipped += f to LocalizedReason(R.string.skip_too_new, listOf(minAge)); continue }

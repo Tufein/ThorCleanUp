@@ -2,6 +2,7 @@ package com.thorcleanup.app.ui
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -55,6 +56,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.layout.Spacer
 import com.thorcleanup.app.Finding
 import com.thorcleanup.app.LocalizedReason
 import com.thorcleanup.app.R
@@ -84,6 +87,7 @@ data class Outcome(
 
 // ---------------------------------------------------------------- Confirm
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ConfirmScreen(
     selected: List<Finding>,
@@ -95,6 +99,7 @@ fun ConfirmScreen(
     onConfirm: (valid: List<Finding>, skipped: List<Pair<Finding, LocalizedReason>>) -> Unit,
 ) {
     var reviewAck by remember { mutableStateOf(false) }
+    val confirmHaptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     var expandedSkipped by remember { mutableStateOf(false) }
     val locale = activeLocale()
     val (validPreview, skippedPreview) = remember(selected) { revalidate(selected) }
@@ -115,12 +120,16 @@ fun ConfirmScreen(
             Text(s(R.string.confirm_intro))
             HonestTextRes(R.string.honest_trash)
 
-            // Hero stat
-            Box(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large).background(heroGradient(dark = dark))) {
-                Column(Modifier.padding(ThorSpacing.xl)) {
-                    val total = validPreview.sumOf { it.sizeBytes }
-                    Text(pl(R.plurals.selected_count, validPreview.size, validPreview.size), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = HeroOn)
-                    Text(formatBytes(total, locale), style = MaterialTheme.typography.titleLarge, color = HeroOnMuted)
+            HeroCard(dark = dark) {
+                val total = validPreview.sumOf { it.sizeBytes }
+                Text(pl(R.plurals.selected_count, validPreview.size, validPreview.size), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = HeroOn)
+                Text(formatBytes(total, locale), style = MaterialTheme.typography.titleLarge, color = HeroOnMuted)
+                Spacer(Modifier.size(ThorSpacing.sm))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(ThorSpacing.sm), verticalArrangement = Arrangement.spacedBy(ThorSpacing.sm)) {
+                    listOf(Risk.SAFE, Risk.REVIEW).forEach { r ->
+                        val items = validPreview.filter { it.risk == r }
+                        if (items.isNotEmpty()) GlassPill(s(riskLabelRes(r)) + ": " + pl(R.plurals.items_count, items.size, items.size))
+                    }
                 }
             }
 
@@ -152,7 +161,10 @@ fun ConfirmScreen(
 
             if (skippedPreview.isNotEmpty()) {
                 Card(shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(ThorSpacing.md), verticalArrangement = Arrangement.spacedBy(ThorSpacing.sm)) {
+                    Row {
+                        Box(Modifier.size(width = 4.dp, height = 64.dp).background(categoryTint("junk_editor", dark).content))
+                        Column(Modifier.padding(ThorSpacing.md).weight(1f), verticalArrangement = Arrangement.spacedBy(ThorSpacing.sm)) {
+                        IconTile(Icons.Filled.Warning, null, sizeDp = 44, tint = categoryTint("junk_editor", dark))
                         Text(s(R.string.confirm_skipped_title, skippedPreview.size), fontWeight = FontWeight.Bold)
                         Text(s(R.string.confirm_skipped_sub))
                         OutlinedButton(onClick = { expandedSkipped = !expandedSkipped }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
@@ -168,26 +180,35 @@ fun ConfirmScreen(
                                 }
                             }
                         }
+                        }
                     }
                 }
             }
 
             if (directItems.isNotEmpty()) {
                 Card(shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(ThorSpacing.md), verticalArrangement = Arrangement.spacedBy(ThorSpacing.sm)) {
+                    Row {
+                        Box(Modifier.size(width = 4.dp, height = 64.dp).background(categoryTint("partial_downloads", dark).content))
+                        Column(Modifier.padding(ThorSpacing.md).weight(1f), verticalArrangement = Arrangement.spacedBy(ThorSpacing.sm)) {
+                        IconTile(Icons.Filled.DeleteOutline, null, sizeDp = 44, tint = categoryTint("partial_downloads", dark))
                         Text(s(R.string.confirm_direct_title), fontWeight = FontWeight.Bold)
                         Text(pl(R.plurals.direct_delete_count, directItems.size, directItems.size))
+                        }
                     }
                 }
             }
 
             if (reportOnlyItems.isNotEmpty()) {
                 Card(shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(ThorSpacing.md), verticalArrangement = Arrangement.spacedBy(ThorSpacing.sm)) {
+                    Row {
+                        Box(Modifier.size(width = 4.dp, height = 64.dp).background(categoryTint("rotated_logs", dark).content))
+                        Column(Modifier.padding(ThorSpacing.md).weight(1f), verticalArrangement = Arrangement.spacedBy(ThorSpacing.sm)) {
+                        IconTile(Icons.Filled.Lock, null, sizeDp = 44, tint = categoryTint("rotated_logs", dark))
                         Text(s(R.string.confirm_not_movable_title, reportOnlyItems.size), fontWeight = FontWeight.Bold)
                         Text(s(R.string.confirm_not_movable_text))
                         Text(pl(R.plurals.not_movable_count, reportOnlyItems.size, reportOnlyItems.size), style = MaterialTheme.typography.bodySmall)
                         reportOnlyItems.take(5).forEach { Text("• ${it.name}", style = MaterialTheme.typography.bodySmall) }
+                        }
                     }
                 }
             }
@@ -205,7 +226,11 @@ fun ConfirmScreen(
 
             // Stacked buttons: primary full width first, cancel below (first focus stays cancel).
             Button(
-                onClick = { onConfirm(validPreview, skippedPreview) },
+                onClick = {
+                    // Haptiek-moment 2/3: verplaats-knop vóór het systeemscherm (Confirm; LongPress-fallback).
+                    runCatching { confirmHaptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress) }
+                    onConfirm(validPreview, skippedPreview)
+                },
                 enabled = validPreview.any { it.trashableViaMediaStore || isDirectDelete(it) } && (!hasReview || reviewAck) && !exampleMode,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
             ) { Text(s(R.string.confirm_move_to_trash)) }
@@ -233,6 +258,7 @@ fun ResultScreen(
     val accounted = moved + outcome.failed.size + outcome.skipped.size
     val reduce = rememberReduceMotion()
     val locale = activeLocale()
+    val darkNow = currentDark()
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(ThorSpacing.lg),
         verticalArrangement = Arrangement.spacedBy(ThorSpacing.md),
@@ -257,13 +283,13 @@ fun ResultScreen(
         }
         Text(title, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, modifier = Modifier.fillMaxWidth(), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
 
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(ThorSpacing.sm), verticalArrangement = Arrangement.spacedBy(ThorSpacing.sm), modifier = Modifier.fillMaxWidth()) {
-            StatTile(s(R.string.result_done), outcome.movedToTrash + outcome.directDeleted + outcome.restored)
-            StatTile(s(R.string.result_failed), outcome.failed.size)
-            StatTile(s(R.string.common_trash), outcome.movedToTrash)
-        }
         if (outcome.movedBytes > 0) {
-            Text(formatBytes(outcome.movedBytes, locale), style = MaterialTheme.typography.titleMedium)
+            Text(s(R.string.result_freed_amount, formatBytes(outcome.movedBytes, locale)), style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold, modifier = Modifier.fillMaxWidth(), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(ThorSpacing.sm), verticalArrangement = Arrangement.spacedBy(ThorSpacing.sm), modifier = Modifier.fillMaxWidth()) {
+            StatTile(s(R.string.stat_moved), outcome.movedToTrash + outcome.directDeleted, tint = categoryTint("own_cache", darkNow))
+            StatTile(s(R.string.result_failed), outcome.failed.size, tint = categoryTint("partial_downloads", darkNow))
+            StatTile(s(R.string.stat_restored), outcome.restored, tint = categoryTint("dev_artifacts", darkNow))
         }
         Text(s(R.string.result_counts, selectedTotal, outcome.movedToTrash, outcome.directDeleted, outcome.restored, outcome.failed.size, outcome.skipped.size))
         Text(s(if (accounted == selectedTotal || selectedTotal == 0) R.string.result_counts_ok else R.string.result_counts_warn))
@@ -293,15 +319,6 @@ fun ResultScreen(
 private fun reasonResolved(r: LocalizedReason): String =
     if (r.args.isEmpty()) stringResource(r.res) else stringResource(r.res, *r.args.toTypedArray())
 
-@Composable
-private fun StatTile(label: String, value: Int) {
-    Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = MaterialTheme.shapes.medium) {
-        Column(Modifier.padding(ThorSpacing.md), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("$value", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-            Text(label, style = MaterialTheme.typography.labelMedium)
-        }
-    }
-}
 
 // ---------------------------------------------------------------- Trash
 
@@ -324,9 +341,7 @@ fun TrashScreen(
             if (entries.isEmpty()) {
                 Box(Modifier.fillMaxWidth().padding(vertical = ThorSpacing.xxl), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(ThorSpacing.md)) {
-                        Box(Modifier.size(96.dp).clip(androidx.compose.foundation.shape.CircleShape).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
-                            Icon(Icons.Filled.DeleteOutline, contentDescription = null, modifier = Modifier.size(48.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
+                        IllustratedEmpty(IllustrationKind.TRASH_EMPTY)
                         Text(s(R.string.trash_empty), style = MaterialTheme.typography.bodyLarge)
                     }
                 }
@@ -336,12 +351,18 @@ fun TrashScreen(
                     items(entries, key = { it.entry.uri + it.entry.trashedAtMs }) { e ->
                         Card(shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth()) {
                             Column(Modifier.padding(ThorSpacing.md), verticalArrangement = Arrangement.spacedBy(ThorSpacing.sm)) {
-                                Text(e.entry.name, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(ThorSpacing.sm)) {
+                                    Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
+                                        IconTile(typeIconForName(e.entry.name), null, sizeDp = 44)
+                                        Box(Modifier.size(10.dp).align(Alignment.BottomEnd).clip(androidx.compose.foundation.shape.CircleShape).background(typeDotColorForName(e.entry.name)))
+                                    }
+                                    Text(e.entry.name, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                                }
                                 Text(e.entry.displayPath, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(s(R.string.trash_moved_on, formatDate(e.entry.trashedAtMs, locale), e.entry.batchId), style = MaterialTheme.typography.bodySmall)
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(ThorSpacing.sm)) {
-                                    Surface(shape = MaterialTheme.shapes.small, color = if (e.exists) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.errorContainer) {
-                                        Text(s(if (e.exists) R.string.trash_restorable else R.string.trash_not_available), modifier = Modifier.padding(horizontal = ThorSpacing.sm, vertical = ThorSpacing.xs), style = MaterialTheme.typography.labelMedium)
+                                    Surface(shape = androidx.compose.foundation.shape.CircleShape, color = if (e.exists) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.errorContainer, modifier = Modifier.heightIn(min = 28.dp)) {
+                                        Text(s(if (e.exists) R.string.trash_restorable else R.string.trash_not_available), modifier = Modifier.padding(horizontal = ThorSpacing.sm, vertical = ThorSpacing.xs), style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 0.4.sp), fontWeight = FontWeight.Bold)
                                     }
                                     Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = MaterialTheme.shapes.small) {
                                         Text(s(R.string.trash_batch_chip, e.entry.batchId.takeLast(6)), modifier = Modifier.padding(horizontal = ThorSpacing.sm, vertical = ThorSpacing.xs), style = MaterialTheme.typography.labelSmall)
@@ -382,6 +403,10 @@ fun SettingsScreen(
     excludedNamesText: String,
     onExcludedSave: (String) -> Unit,
     logText: String,
+    perceptualOn: Boolean = true, onPerceptualChange: (Boolean) -> Unit = {},
+    scheduledOn: Boolean = false, onScheduledChange: (Boolean) -> Unit = {},
+    scheduledWeekday: Int = 1, onScheduledWeekdayChange: (Int) -> Unit = {},
+    lastScheduledRunMs: Long = 0L, lastScheduledFreedBytes: Long = 0L,
 ) {
     var excludedText by remember(excludedNamesText) { mutableStateOf(excludedNamesText) }
     var showLog by remember { mutableStateOf(false) }
@@ -460,15 +485,61 @@ fun SettingsScreen(
                 Text(s(R.string.settings_thresholds_text))
                 StepperRow(s(R.string.settings_min_age), minAgeDays, listOf(0, 7, 14, 30, 60, 90, 180, 365)) { onMinAgeChange(it) }
                 StepperRow(s(R.string.settings_min_size), minSizeMb, listOf(0, 256, 512, 1024, 2048, 4096)) { onMinSizeChange(it) }
+                SwitchRow(s(R.string.settings_perceptual), perceptualOn, onPerceptualChange, s(R.string.settings_perceptual_hint))
+                Text(s(R.string.perceptual_explain), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+
+            SettingsGroupCard(s(R.string.scheduled_title)) {
+                SwitchRow(s(R.string.scheduled_toggle), scheduledOn, onScheduledChange, s(R.string.scheduled_note_honest))
+                if (scheduledOn) {
+                    Text(s(R.string.scheduled_choose_weekday), fontWeight = FontWeight.SemiBold)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(ThorSpacing.sm), verticalArrangement = Arrangement.spacedBy(ThorSpacing.sm)) {
+                        val dowRes = listOf(R.string.scheduled_dow_1, R.string.scheduled_dow_2, R.string.scheduled_dow_3, R.string.scheduled_dow_4, R.string.scheduled_dow_5, R.string.scheduled_dow_6, R.string.scheduled_dow_7)
+                        dowRes.forEachIndexed { idx, res ->
+                            FilterChip(selected = scheduledWeekday == idx + 1, onClick = { onScheduledWeekdayChange(idx + 1) }, label = { Text(s(res)) })
+                        }
+                    }
+                }
+                Text(
+                    if (lastScheduledRunMs > 0) s(R.string.scheduled_last_run, formatDate(lastScheduledRunMs, locale), formatBytes(lastScheduledFreedBytes, locale))
+                    else s(R.string.scheduled_never_run),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
 
             SettingsGroupCard(s(R.string.settings_theme)) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(ThorSpacing.sm), verticalArrangement = Arrangement.spacedBy(ThorSpacing.sm)) {
-                    listOf("SYSTEM" to s(R.string.settings_theme_system), "LIGHT" to s(R.string.settings_theme_light), "DARK" to s(R.string.settings_theme_dark)).forEach { (k, lbl) ->
-                        FilterChip(selected = themeLabel == k, onClick = { onThemeChange(k) }, label = { Text(lbl) })
+                val themeOpts = listOf(
+                    Triple("SYSTEM", s(R.string.settings_theme_system), Triple(androidx.compose.ui.graphics.Color(0xFFF3F6FB), androidx.compose.ui.graphics.Color(0xFFFFFFFF), androidx.compose.ui.graphics.Color(0xFF101A2C))),
+                    Triple("LIGHT", s(R.string.settings_theme_light), Triple(androidx.compose.ui.graphics.Color(0xFFF3F6FB), androidx.compose.ui.graphics.Color(0xFFFFFFFF), androidx.compose.ui.graphics.Color(0xFF24457E))),
+                    Triple("DARK", s(R.string.settings_theme_dark), Triple(androidx.compose.ui.graphics.Color(0xFF101A2C), androidx.compose.ui.graphics.Color(0xFF18263F), androidx.compose.ui.graphics.Color(0xFFA8C4F0))),
+                    Triple("AMOLED", s(R.string.settings_theme_amoled), Triple(androidx.compose.ui.graphics.Color(0xFF000000), androidx.compose.ui.graphics.Color(0xFF0A0F1A), androidx.compose.ui.graphics.Color(0xFFA8C4F0))),
+                )
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(ThorSpacing.sm), verticalArrangement = Arrangement.spacedBy(ThorSpacing.sm), modifier = Modifier.fillMaxWidth()) {
+                    themeOpts.forEach { (k, lbl, cols) ->
+                        val sel = themeLabel == k
+                        Surface(
+                            color = MaterialTheme.colorScheme.surface,
+                            shape = MaterialTheme.shapes.medium,
+                            border = if (sel) androidx.compose.foundation.BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
+                            modifier = Modifier.fillMaxWidth(0.47f).clickable { onThemeChange(k) },
+                        ) {
+                            Column(Modifier.padding(ThorSpacing.md), verticalArrangement = Arrangement.spacedBy(ThorSpacing.sm)) {
+                                Box(Modifier.size(width = 44.dp, height = 28.dp).clip(MaterialTheme.shapes.extraSmall)) {
+                                    Column {
+                                        Box(Modifier.fillMaxWidth().weight(1f).background(cols.first))
+                                        Box(Modifier.fillMaxWidth().weight(1f).background(cols.second))
+                                    }
+                                }
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(ThorSpacing.xs)) {
+                                    Text(lbl, fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal, modifier = Modifier.weight(1f), maxLines = 2)
+                                    if (sel) Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                }
+                            }
+                        }
                     }
                 }
                 Text(s(R.string.settings_theme_note), style = MaterialTheme.typography.bodySmall)
+                Text(s(R.string.settings_theme_amoled_note), style = MaterialTheme.typography.bodySmall)
                 SwitchRow(s(R.string.settings_confirm_before), confirmBeforeMove, onConfirmBeforeMoveChange, s(R.string.settings_confirm_before_hint))
                 SwitchRow(s(R.string.settings_notifications), notificationsOn, onNotificationsChange, s(R.string.settings_notifications_hint))
             }
@@ -518,10 +589,15 @@ fun SettingsScreen(
 }
 
 @Composable
-private fun SettingsGroupCard(title: String, content: @Composable () -> Unit) {
+private fun SettingsGroupCard(title: String, icon: androidx.compose.ui.graphics.vector.ImageVector? = null, tint: CategoryTintColors? = null, content: @Composable () -> Unit) {
     Card(shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(ThorSpacing.lg), verticalArrangement = Arrangement.spacedBy(ThorSpacing.md)) {
-            Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(ThorSpacing.md)) {
+                if (icon != null) {
+                    if (tint != null) IconTile(icon, null, sizeDp = 44, tint = tint) else IconTile(icon, null, sizeDp = 44)
+                }
+                Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            }
             content()
         }
     }
