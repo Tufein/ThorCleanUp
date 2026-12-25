@@ -7,6 +7,10 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
+enum class AppLanguage(val tag: String) {
+    SYSTEM(""), NL("nl"), EN("en"), DE("de");
+    companion object { fun fromTag(tag: String?): AppLanguage = entries.firstOrNull { it.tag == tag } ?: SYSTEM }
+}
 
 data class TrashLogEntry(
     val uri: String,
@@ -62,9 +66,21 @@ class Prefs(context: Context) {
         get() = sp.getLong("last_scan_ms", 0L)
         set(v) = sp.edit().putLong("last_scan_ms", v).apply()
 
-    var lastScanScope: String
-        get() = sp.getString("last_scan_scope", "") ?: ""
-        set(v) = sp.edit().putString("last_scan_scope", v).apply()
+    var appLanguage: AppLanguage
+        get() = AppLanguage.fromTag(sp.getString("app_language", ""))
+        set(v) = sp.edit().putString("app_language", v.tag).apply()
+
+    var lastScanScopeKinds: List<com.thorcleanup.app.ScopeKind>
+        get() = (sp.getString("last_scan_scope_kinds", "") ?: "").split(",").mapNotNull { runCatching { com.thorcleanup.app.ScopeKind.valueOf(it) }.getOrNull() }
+        set(v) = sp.edit().putString("last_scan_scope_kinds", v.joinToString(",") { it.name }).apply()
+
+    var lastScanSafCount: Int
+        get() = sp.getInt("last_scan_saf_count", 0)
+        set(v) = sp.edit().putInt("last_scan_saf_count", v).apply()
+
+    var lastUpdateCheckMs: Long
+        get() = sp.getLong("last_update_check_ms", 0L)
+        set(v) = sp.edit().putLong("last_update_check_ms", v).apply()
 
     var lastScanNeverSkipped: Int
         get() = sp.getInt("last_scan_never", 0)
@@ -125,11 +141,15 @@ class Prefs(context: Context) {
         sp.edit().putString("trash_log_v1", arr.toString()).apply()
     }
 
-    fun logText(): String {
+    fun logText(context: Context): String {
         val entries = trashLog()
-        if (entries.isEmpty()) return "Nog geen acties gelogd."
+        if (entries.isEmpty()) return context.getString(com.thorcleanup.app.R.string.log_empty)
+        val locale = context.resources.configuration.locales.get(0) ?: java.util.Locale.getDefault()
         return entries.joinToString("\n") {
-            "${java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale("nl","NL")).format(java.util.Date(it.trashedAtMs))}  ${it.name}  (${it.displayPath})  batch ${it.batchId}"
+            context.getString(
+                com.thorcleanup.app.R.string.log_line,
+                com.thorcleanup.app.formatDateTime(it.trashedAtMs, locale), it.name, it.displayPath, it.batchId
+            )
         }
     }
 }

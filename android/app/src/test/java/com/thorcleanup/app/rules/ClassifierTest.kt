@@ -99,3 +99,41 @@ class SettingsThresholdTest {
         assertTrue(d2 is Decision.Candidate)
     }
 }
+
+class VersionCompareTest {
+    @org.junit.Test fun equalNoUpdate() {
+        org.junit.Assert.assertFalse(com.thorcleanup.app.update.vergelijkVersies("1.2.0", "1.2.0"))
+        org.junit.Assert.assertFalse(com.thorcleanup.app.update.vergelijkVersies("v1.2", "1.2.0"))
+    }
+    @org.junit.Test fun newerPatch() {
+        org.junit.Assert.assertTrue(com.thorcleanup.app.update.vergelijkVersies("v1.2.1", "1.2.0"))
+    }
+    @org.junit.Test fun newerMajor() {
+        org.junit.Assert.assertTrue(com.thorcleanup.app.update.vergelijkVersies("v2.0.0", "1.9.9"))
+    }
+    @org.junit.Test fun garbageFalse() {
+        org.junit.Assert.assertFalse(com.thorcleanup.app.update.vergelijkVersies("garbage", "1.2.0"))
+        org.junit.Assert.assertFalse(com.thorcleanup.app.update.vergelijkVersies("v1.2.0", "garbage"))
+    }
+    @org.junit.Test fun olderFalse() {
+        org.junit.Assert.assertFalse(com.thorcleanup.app.update.vergelijkVersies("v1.1.0", "1.2.0"))
+    }
+}
+
+class LocaleFormatterTest {
+    @org.junit.Test fun formatBytesLocaleSeparator() {
+        val en = com.thorcleanup.app.formatBytes(1536, java.util.Locale.ENGLISH)
+        val nl = com.thorcleanup.app.formatBytes(1536, java.util.Locale("nl", "NL"))
+        val de = com.thorcleanup.app.formatBytes(1536, java.util.Locale.GERMAN)
+        org.junit.Assert.assertTrue("EN should use dot: $en", en.contains("."))
+        org.junit.Assert.assertTrue("NL should use comma: $nl", nl.contains(","))
+        org.junit.Assert.assertTrue("DE should use comma: $de", de.contains(","))
+    }
+    @org.junit.Test fun languageTagMapping() {
+        org.junit.Assert.assertEquals(com.thorcleanup.app.data.AppLanguage.NL, com.thorcleanup.app.data.AppLanguage.fromTag("nl"))
+        org.junit.Assert.assertEquals(com.thorcleanup.app.data.AppLanguage.EN, com.thorcleanup.app.data.AppLanguage.fromTag("en"))
+        org.junit.Assert.assertEquals(com.thorcleanup.app.data.AppLanguage.DE, com.thorcleanup.app.data.AppLanguage.fromTag("de"))
+        org.junit.Assert.assertEquals(com.thorcleanup.app.data.AppLanguage.SYSTEM, com.thorcleanup.app.data.AppLanguage.fromTag(""))
+        org.junit.Assert.assertEquals("nl", com.thorcleanup.app.data.AppLanguage.NL.tag)
+    }
+}

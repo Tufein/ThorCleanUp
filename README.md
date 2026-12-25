@@ -105,6 +105,77 @@ package `com.thorcleanup.app`, minSdk 31):
   via de Android-systeemprullenbak (±30 dagen herstelbaar).
 - ThorCleanUp ziet alleen de mediabibliotheek en de mappen die jij kiest. De caches en privébestanden van andere apps kan geen enkele gewone app lezen of wissen — Android blokkeert dat bewust.
 
+
+## Talen / Languages / Sprachen
+
+- **Nederlands:** ThorCleanUp is volledig in het Nederlands beschikbaar:
+  alle schermen, redenen, datums en leeftijden volgen de taalkeuze in
+  Instellingen → Taal (of de systeemtaal). De denylist wint altijd en
+  verplaatsen naar de prullenbak (±30 dagen herstelbaar) gebeurt alleen
+  na jouw bevestiging.
+- **English:** ThorCleanUp is fully available in English: every screen,
+  reason, date and age follows the language choice in Settings →
+  Language (or the system language). The denylist always wins and moving
+  to trash (±30 days restorable) only happens after your confirmation.
+- **Deutsch:** ThorCleanUp ist vollständig auf Deutsch verfügbar: Jede
+  Anzeige, jeder Grund, jedes Datum und jedes Alter folgt der
+  Sprachauswahl in Einstellungen → Sprache (oder der Systemsprache). Die
+  Denylist gewinnt immer, und das Verschieben in den Papierkorb (±30 Tage
+  wiederherstellbar) geschieht nur nach Ihrer Bestätigung.
+
+## Android v1.2.0 — wat is nieuw / what's new / was ist neu
+
+- Prachtige nieuwe UI (gradient-hero, opslagring, vectoriconen) / Beautiful
+  new UI / Neue, schöne Oberfläche.
+- Drie talen: Nederlands, English, Deutsch (Instellingen → Taal) / Three
+  languages / Drei Sprachen.
+- OTA-updates: de app controleert GitHub Releases (Tufein/ThorCleanUp) op
+  een nieuwe versie, downloadt en verifieert de APK (pakket + versie +
+  optioneel SHA-256) en installeert via PackageInstaller. Internet wordt
+  alleen hiervoor gebruikt; geen analytics/tracking. / OTA updates check
+  GitHub Releases, download and verify the APK and install via
+  PackageInstaller. Internet is only used for this; no analytics. /
+  OTA-Updates prüfen GitHub Releases, laden die APK herunter und
+  verifizieren sie und installieren über PackageInstaller. Internet wird
+  nur hierfür verwendet; keine Analyse.
+- Bugfix "Alle bestanden": de declaratie MANAGE_EXTERNAL_STORAGE ontbrak,
+  waardoor de schakelaar in Android-instellingen onzichtbaar was. Nu
+  gedeclareerd, met een robuuste intent-keten en hulpkaart in de app.
+  Ook mét deze toegang blijven Android/data en privébestanden van andere
+  apps onzichtbaar (Android blokkeert dat bewust). / Bugfix "All files":
+  the MANAGE_EXTERNAL_STORAGE declaration was missing, making the toggle
+  invisible in Android settings. Now declared, with a robust intent chain
+  and help card. Even with this access, Android/data and other apps'
+  private files stay invisible. / Bugfix „Alle Dateien“: Die Deklaration
+  MANAGE_EXTERNAL_STORAGE fehlte, sodass der Schalter in den
+  Android-Einstellungen unsichtbar war. Jetzt deklariert, mit robuster
+  Intent-Kette und Hilfskarte. Auch mit diesem Zugriff bleiben
+  Android/data und private Dateien anderer Apps unsichtbar.
+
+### Alle bestanden / All files — waarom de schakelaar soms ontbreekt
+
+Zonder `<uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE">`
+in het manifest verschijnt "Alle bestanden" nergens in de
+instellingenlijst van de app — dat was de v1.0.0-bug. Een sideload-APK mag
+deze permissie gewoon declareren (alleen de Play Store zou er review voor
+eisen; dat speelt hier niet). Routes om hem aan te zetten: (A) de knop in
+de app opent direct de instellingenpagina van ThorCleanUp; (B) handmatig:
+Instellingen → Apps → ThorCleanUp → Alle bestanden / Bijzondere
+app-toegang > Alle bestanden → aanzetten (naam verschilt per toestel).
+
+### OTA-updates (Android)
+
+Instellingen → Updates toont de huidige versie en de laatste controle.
+Automatisch wordt hoogstens één keer per 24 uur gecontroleerd; handmatig
+controleren kan altijd. Bij een nieuwe versie: Downloaden (met
+voortgangsbalk), daarna Installeren. Android vraagt onderweg toestemming
+(`REQUEST_INSTALL_PACKAGES`); de app vraagt die via een knop naar
+Instellingen. Om een oude versie te overschrijven moet de nieuwe APK met
+dezelfde handtekening zijn gesigneerd (deze APK's zijn met de
+debug-sleutel gesigneerd — bouw/update dus vanaf dezelfde machine/sleutel,
+anders eerst de oude app verwijderen). Geen nieuwe versie? Handmatig
+sideloaden van ThorCleanUp.apk vanaf GitHub Releases blijft altijd werken.
+
 ## Tests
 
 ```sh

@@ -26,7 +26,8 @@ data class ScanResult(
     val findings: List<Finding>,
     val neverSkipped: Int,
     val incomplete: Boolean,
-    val scopeText: String,
+    val scopes: List<com.thorcleanup.app.ScopeKind>,
+    val safCount: Int,
 )
 
 class Scanner(private val context: Context, private val prefs: Prefs) {
@@ -42,7 +43,7 @@ class Scanner(private val context: Context, private val prefs: Prefs) {
 
     suspend fun scan(
         hasMediaPermission: Boolean,
-        onProgress: (Float, String) -> Unit,
+        onProgress: (Float, Int) -> Unit,
     ): ScanResult = withContext(Dispatchers.IO) {
         neverCount = 0; neverSamples.clear()
         val findings = mutableListOf<Finding>()
@@ -50,10 +51,10 @@ class Scanner(private val context: Context, private val prefs: Prefs) {
         val th = prefs.thresholds()
         val excluded = prefs.excludedNames
         var incomplete = false
-        val scopes = mutableListOf<String>()
+        val scopes = mutableListOf<com.thorcleanup.app.ScopeKind>()
 
         // 1) Eigen cache (recursief, eigen sandbox).
-        onProgress(0.05f, "Eigen cache controleren…"); ensureActiveFold()
+        onProgress(0.05f, com.thorcleanup.app.R.string.scan_own_cache); ensureActiveFold()
         val ownRoots = listOfNotNull(
             context.cacheDir, context.codeCacheDir,
             context.externalCacheDir
@@ -68,18 +69,18 @@ class Scanner(private val context: Context, private val prefs: Prefs) {
                     displayPath = displayPathForOwnCache(f, ownRoots),
                     sizeBytes = f.length(), modifiedMs = f.lastModified(),
                     categoryId = Categories.OWN_CACHE, risk = Risk.SAFE,
-                    reason = "Cache van ThorCleanUp zelf. Wordt direct verwijderd (opnieuw aan te maken); dit is geen prullenbakactie.",
+                    reasonRes = com.thorcleanup.app.R.string.reason_own_cache,
                     trashableViaMediaStore = false, localPath = f.absolutePath,
                     sourceType = SourceType.OWN_CACHE,
                 )
             }
         }
-        scopes += "eigen cache"
+        scopes += com.thorcleanup.app.ScopeKind.OWN_CACHE
 
         // 2) Thumbnails + all-files top-scan (alleen met Alle bestanden).
         val allFiles = Build.VERSION.SDK_INT < 30 || Environment.isExternalStorageManager()
         if (allFiles) {
-            onProgress(0.20f, "Thumbnails controleren (alleen met Alle bestanden)…")
+            onProgress(0.20f, com.thorcleanup.app.R.string.scan_thumbnails)
             val thumbRoots = listOf(
                 File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DCIM), ".thumbnails"),
                 File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), ".thumbnails"),
@@ -96,7 +97,7 @@ class Scanner(private val context: Context, private val prefs: Prefs) {
                                 ?: "Pictures/.thumbnails/${f.name}",
                             sizeBytes = f.length(), modifiedMs = f.lastModified(),
                             categoryId = Categories.THUMBNAILS, risk = Risk.SAFE,
-                            reason = "Miniatuurweergave ouder dan de drempel. Wordt direct verwijderd (opnieuw aan te maken) — niet via de prullenbak.",
+                            reasonRes = com.thorcleanup.app.R.string.reason_thumbnail,
                             trashableViaMediaStore = false, localPath = f.absolutePath,
                             sourceType = SourceType.HIERARCHY_FILE,
                         )
@@ -104,7 +105,7 @@ class Scanner(private val context: Context, private val prefs: Prefs) {
                 }
             }
             // Cross-OS rommel: alleen bovenste niveau van DCIM/Pictures/Download (File API).
-            onProgress(0.28f, "Bovenkanten van DCIM, Afbeeldingen en Downloads controleren…")
+            onProgress(0.28f, com.thorcleanup.app.R.string.scan_top_level)
             listOf(
                 Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DCIM),
                 Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES),
@@ -121,23 +122,23 @@ class Scanner(private val context: Context, private val prefs: Prefs) {
                             displayPath = f.absolutePath.removePrefix("/storage/emulated/0/").let { if (it.startsWith("/")) it.drop(1) else it },
                             sizeBytes = f.length(), modifiedMs = f.lastModified(),
                             categoryId = Categories.JUNK_CROSS_OS, risk = Risk.SAFE,
-                            reason = "Rommel van een ander besturingssysteem ($name); veilig te verwijderen.",
+                            reasonRes = com.thorcleanup.app.R.string.reason_cross_os, reasonArgs = listOf(name),
                             trashableViaMediaStore = false, localPath = f.absolutePath,
                             sourceType = SourceType.HIERARCHY_FILE,
                         )
                     }
                 }
             }
-            scopes += "DCIM/Afbeeldingen/Downloads (bovenste niveau, met Alle bestanden)"
+            scopes += com.thorcleanup.app.ScopeKind.TOP_LEVEL_ALL_FILES
         } else {
-            scopes += "mediabibliotheek" + if (hasMediaPermission) "" else " (beperkt: geen mediatoegang)"
+            scopes += if (hasMediaPermission) com.thorcleanup.app.ScopeKind.MEDIA_LIBRARY else com.thorcleanup.app.ScopeKind.MEDIA_LIMITED
         }
 
         // 3) MediaStore.
         val mediaItems = mutableListOf<Finding>() // ruwe items voor duplicaten-hash
         val dupRaw = mutableListOf<Triple<Finding, Uri, Long>>() // finding, uri, size
         if (hasMediaPermission) {
-            onProgress(0.38f, "Mediabibliotheek doorzoeken…")
+            onProgress(0.38f, com.thorcleanup.app.R.string.scan_media_library)
             val collections: List<Pair<Uri, String>> = buildList {
                 add(Uri.parse("content://media/external/images/media") to "images")
                 add(Uri.parse("content://media/external/video/media") to "video")
@@ -151,11 +152,11 @@ class Scanner(private val context: Context, private val prefs: Prefs) {
             try {
                 val downloadsUri = Uri.parse("content://media/external/downloads")
                 queryMediaStore(downloadsUri, now, th, excluded, findings, dupRaw, "Downloads")
-                scopes += "Downloads"
+                scopes += com.thorcleanup.app.ScopeKind.MEDIA_LIBRARY
             } catch (e: Exception) {
                 incomplete = true
             }
-            onProgress(0.62f, "Dubbele inhoud controleren (SHA-256)…")
+            onProgress(0.62f, com.thorcleanup.app.R.string.scan_duplicates)
             // Duplicaten: alleen volledige hash, groeperen op grootte.
             runCatching {
                 val bySize = dupRaw.filter { it.first.sizeBytes > 0 }.groupBy { it.first.sizeBytes }
@@ -175,7 +176,7 @@ class Scanner(private val context: Context, private val prefs: Prefs) {
                     val src = byId[cand.id] ?: return@forEach
                     findings += src.copy(
                         categoryId = Categories.DUPLICATES, risk = Risk.REVIEW,
-                        reason = "Zelfde inhoud (SHA-256) als een ouder bestand. Het oudste exemplaar blijft behouden voorgesteld; dit exemplaar is de kandidaat.",
+                        reasonRes = com.thorcleanup.app.R.string.reason_duplicate,
                     )
                 }
             }
@@ -187,8 +188,8 @@ class Scanner(private val context: Context, private val prefs: Prefs) {
         // 4) SAF-bomen (zelfgekozen mappen): report-only in v1.
         val trees = prefs.safTreeUris
         if (trees.isNotEmpty()) {
-            onProgress(0.80f, "Zelfgekozen mappen doorzoeken…")
-            scopes += "${trees.size} zelfgekozen map(pen)"
+            onProgress(0.80f, com.thorcleanup.app.R.string.scan_saf)
+            scopes += com.thorcleanup.app.ScopeKind.SAF_FOLDERS
             var visited = 0
             val maxItems = 20000
             suspend fun walk(doc: DocumentFile, depth: Int, isRoot: Boolean) {
@@ -208,7 +209,7 @@ class Scanner(private val context: Context, private val prefs: Prefs) {
                             displayPath = friendlySafPath(doc),
                             sizeBytes = size, modifiedMs = modified,
                             categoryId = d.categoryId, risk = d.risk,
-                            reason = d.reason + " Alleen rapportage in deze versie: ThorCleanUp verwijdert dit in deze versie niet.",
+                            reasonRes = d.reasonRes, reasonArgs = d.reasonArgs, reasonSuffixRes = com.thorcleanup.app.R.string.reason_saf_suffix,
                             trashableViaMediaStore = false, localPath = null,
                             sourceType = SourceType.SAF,
                         )
@@ -216,7 +217,7 @@ class Scanner(private val context: Context, private val prefs: Prefs) {
                             Finding(
                                 id = doc.uri.toString(), name = name, displayPath = friendlySafPath(doc),
                                 sizeBytes = size, modifiedMs = modified,
-                                categoryId = d.categoryIdForNever(name), risk = Risk.NEVER, reason = d.reason,
+                                categoryId = d.categoryIdForNever(name), risk = Risk.NEVER, reasonRes = d.reasonRes, reasonArgs = d.reasonArgs,
                                 trashableViaMediaStore = false, sourceType = SourceType.SAF,
                             )
                         )
@@ -235,14 +236,14 @@ class Scanner(private val context: Context, private val prefs: Prefs) {
             }
         }
 
-        onProgress(1f, "Klaar.")
+        onProgress(1f, com.thorcleanup.app.R.string.scan_done)
         // NOOIT-voorbeelden toevoegen (niet selecteerbaar) + dubbele ids weg.
         val all = (findings + neverSamples).distinctBy { it.id }
         ScanResult(
             findings = all,
             neverSkipped = neverCount,
             incomplete = incomplete,
-            scopeText = scopes.joinToString(", "),
+            scopes = scopes.distinct(), safCount = trees.size,
         )
     }
 
@@ -259,9 +260,9 @@ class Scanner(private val context: Context, private val prefs: Prefs) {
     private fun displayPathForOwnCache(f: File, roots: List<File>): String {
         val root = roots.firstOrNull { f.absolutePath.startsWith(it.absolutePath) }
         val label = when {
-            root == context.externalCacheDir -> "externe cache van ThorCleanUp"
-            root == context.codeCacheDir -> "code-cache van ThorCleanUp"
-            else -> "cache van ThorCleanUp"
+            root == context.externalCacheDir -> "ThorCleanUp external cache"
+            root == context.codeCacheDir -> "ThorCleanUp code-cache"
+            else -> "ThorCleanUp cache"
         }
         val rel = root?.let { f.absolutePath.removePrefix(it.absolutePath).trimStart('/') } ?: f.name
         return "$label/$rel"
@@ -270,7 +271,7 @@ class Scanner(private val context: Context, private val prefs: Prefs) {
     private fun friendlySafPath(doc: DocumentFile): String {
         // Nooit content:// tonen: alleen de naam + (indien bekend) de oudermapnaam.
         val parentName = runCatching { doc.parentFile?.name }.getOrNull()
-        val name = doc.name ?: "bestand"
+        val name = doc.name ?: "file"
         return if (parentName.isNullOrBlank() || parentName == name) name else "$parentName/$name"
     }
 
@@ -334,7 +335,7 @@ class Scanner(private val context: Context, private val prefs: Prefs) {
                                 id = uri.toString(), name = name, displayPath = displayPath,
                                 sizeBytes = size, modifiedMs = modifiedMs,
                                 categoryId = decision.categoryId, risk = decision.risk,
-                                reason = decision.reason,
+                                reasonRes = decision.reasonRes, reasonArgs = decision.reasonArgs,
                                 trashableViaMediaStore = true, localPath = null,
                                 sourceType = SourceType.MEDIASTORE,
                             )
@@ -345,7 +346,7 @@ class Scanner(private val context: Context, private val prefs: Prefs) {
                                 id = uri.toString(), name = name, displayPath = displayPath,
                                 sizeBytes = size, modifiedMs = modifiedMs,
                                 categoryId = Categories.JUNK_EDITOR, risk = Risk.NEVER,
-                                reason = decision.reason, trashableViaMediaStore = false,
+                                reasonRes = decision.reasonRes, reasonArgs = decision.reasonArgs, trashableViaMediaStore = false,
                                 sourceType = SourceType.MEDIASTORE,
                             )
                         )

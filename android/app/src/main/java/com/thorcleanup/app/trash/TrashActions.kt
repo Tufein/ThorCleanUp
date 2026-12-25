@@ -5,6 +5,8 @@ import android.content.IntentSender
 import android.net.Uri
 import android.provider.MediaStore
 import com.thorcleanup.app.Finding
+import com.thorcleanup.app.R
+import com.thorcleanup.app.LocalizedReason
 import com.thorcleanup.app.SourceType
 import com.thorcleanup.app.data.Prefs
 import com.thorcleanup.app.data.TrashLogEntry
@@ -57,15 +59,15 @@ class TrashActions(private val context: Context, private val prefs: Prefs) {
      * Her-validatie net vóór actie: bestaat nog? leeftijd conform regel?
      * denylist? Retourneert (geldig, lijst overslagen-redenen).
      */
-    fun revalidate(selected: List<Finding>, nowMs: Long): Pair<List<Finding>, List<Pair<Finding, String>>> {
+    fun revalidate(selected: List<Finding>, nowMs: Long): Pair<List<Finding>, List<Pair<Finding, LocalizedReason>>> {
         val valid = mutableListOf<Finding>()
-        val skipped = mutableListOf<Pair<Finding, String>>()
+        val skipped = mutableListOf<Pair<Finding, LocalizedReason>>()
         val th = prefs.thresholds()
         for (f in selected) {
             // Actielaag-check: NOOIT nooit — ook opnieuw hier.
-            if (f.risk.name == "NEVER") { skipped += f to "NOOIT-item (denylist) — nooit selecteerbaar."; continue }
+            if (f.risk.name == "NEVER") { skipped += f to LocalizedReason(R.string.skip_never_denylist); continue }
             if (Classifier.isNeverName(f.name) || Classifier.isNeverPath(f.displayPath)) {
-                skipped += f to "Denylist wint altijd — dit item wordt overgeslagen."; continue
+                skipped += f to LocalizedReason(R.string.skip_denylist_wins); continue
             }
             val exists = when (f.sourceType) {
                 SourceType.MEDIASTORE -> uriExists(f.id)
@@ -74,7 +76,7 @@ class TrashActions(private val context: Context, private val prefs: Prefs) {
                 }.getOrDefault(false)
                 else -> f.localPath?.let { File(it).exists() } ?: false
             }
-            if (!exists) { skipped += f to "Bestaat niet meer (al verplaatst of verwijderd)."; continue }
+            if (!exists) { skipped += f to LocalizedReason(R.string.skip_no_longer_exists); continue }
             val age = com.thorcleanup.app.ageDays(f.modifiedMs, nowMs)
             val minAge = when (f.categoryId) {
                 "rotated_logs" -> th.effectiveAgeDays(th.minAgeRotatedDays)
@@ -85,7 +87,7 @@ class TrashActions(private val context: Context, private val prefs: Prefs) {
                 "thumbnails" -> th.effectiveAgeDays(30)
                 else -> 0
             }
-            if (age < minAge) { skipped += f to "Te nieuw geworden (jonger dan $minAge dagen)."; continue }
+            if (age < minAge) { skipped += f to LocalizedReason(R.string.skip_too_new, listOf(minAge)); continue }
             valid += f
         }
         return valid to skipped

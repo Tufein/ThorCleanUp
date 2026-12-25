@@ -1,19 +1,38 @@
 package com.thorcleanup.app.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -28,27 +47,42 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.thorcleanup.app.Finding
+import com.thorcleanup.app.LocalizedReason
+import com.thorcleanup.app.R
 import com.thorcleanup.app.Risk
-import com.thorcleanup.app.SourceType
+import com.thorcleanup.app.data.AppLanguage
 import com.thorcleanup.app.formatBytes
+import com.thorcleanup.app.formatDate
 import com.thorcleanup.app.trash.isDirectDelete
+import com.thorcleanup.app.update.UpdateStatus
+
+data class TrashUiEntry(val entry: com.thorcleanup.app.data.TrashLogEntry, val exists: Boolean)
 
 data class Outcome(
     val movedToTrash: Int = 0,
     val directDeleted: Int = 0,
     val restored: Int = 0,
-    val failed: List<Pair<Finding?, String>> = emptyList(),
-    val skipped: List<Pair<Finding?, String>> = emptyList(),
+    val movedBytes: Long = 0,
+    val failed: List<Pair<Finding?, LocalizedReason>> = emptyList(),
+    val skipped: List<Pair<Finding?, LocalizedReason>> = emptyList(),
     val cancelledByUser: Boolean = false,
     val exampleBlocked: Boolean = false,
 )
 
-// ---------------------------------------------------------------- Bevestiging
+@Composable private fun s(res: Int) = stringResource(res)
+@Composable private fun s(res: Int, vararg a: Any) = stringResource(res, *a)
+@Composable private fun pl(res: Int, n: Int, vararg a: Any) = pluralStringResource(res, n, *a)
+
+// ---------------------------------------------------------------- Confirm
 
 @Composable
 fun ConfirmScreen(
@@ -56,120 +90,136 @@ fun ConfirmScreen(
     neverSkipped: Int,
     exampleMode: Boolean,
     dark: Boolean,
-    revalidate: (List<Finding>) -> Pair<List<Finding>, List<Pair<Finding, String>>>,
+    revalidate: (List<Finding>) -> Pair<List<Finding>, List<Pair<Finding, LocalizedReason>>>,
     onCancel: () -> Unit,
-    onConfirm: (valid: List<Finding>, skipped: List<Pair<Finding, String>>) -> Unit,
+    onConfirm: (valid: List<Finding>, skipped: List<Pair<Finding, LocalizedReason>>) -> Unit,
 ) {
     var reviewAck by remember { mutableStateOf(false) }
     var expandedSkipped by remember { mutableStateOf(false) }
+    val locale = activeLocale()
     val (validPreview, skippedPreview) = remember(selected) { revalidate(selected) }
     val hasReview = selected.any { it.risk == Risk.REVIEW }
     val directItems = validPreview.filter { isDirectDelete(it) }
-    val trashItems = validPreview.filter { it.trashableViaMediaStore }
     val reportOnlyItems = validPreview.filter { !isDirectDelete(it) && !it.trashableViaMediaStore }
     val cancelFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { cancelFocus.requestFocus() } }
+    val reduce = rememberReduceMotion()
 
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Text("Bevestigen", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-        if (exampleMode) ExampleChip()
-        Text("Controleer je selectie en bevestig. Android vraagt daarna nog een keer via zijn eigen prullenbakscherm; ThorCleanUp verplaatst niets zonder die systeembevestiging.")
-        HonestText(HONEST_TRASH)
+    Column(Modifier.fillMaxSize()) {
+        ScreenHeader(s(R.string.confirm_title))
+        Column(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(ThorSpacing.lg),
+            verticalArrangement = Arrangement.spacedBy(ThorSpacing.md),
+        ) {
+            if (exampleMode) ExampleChip()
+            Text(s(R.string.confirm_intro))
+            HonestTextRes(R.string.honest_trash)
 
-        // Samenvatting per risico.
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Samenvatting", fontWeight = FontWeight.Bold)
-                listOf(Risk.SAFE, Risk.REVIEW).forEach { r ->
-                    val items = validPreview.filter { it.risk == r }
-                    if (items.isNotEmpty()) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            RiskBadge(r, dark); Text("${items.size} items · ${formatBytes(items.sumOf { it.sizeBytes })}")
+            // Hero stat
+            Box(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large).background(heroGradient(dark = dark))) {
+                Column(Modifier.padding(ThorSpacing.xl)) {
+                    val total = validPreview.sumOf { it.sizeBytes }
+                    Text(pl(R.plurals.selected_count, validPreview.size, validPreview.size), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = HeroOn)
+                    Text(formatBytes(total, locale), style = MaterialTheme.typography.titleLarge, color = HeroOnMuted)
+                }
+            }
+
+            Card(shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(ThorSpacing.md), verticalArrangement = Arrangement.spacedBy(ThorSpacing.sm)) {
+                    Text(s(R.string.confirm_summary), fontWeight = FontWeight.Bold)
+                    listOf(Risk.SAFE, Risk.REVIEW).forEach { r ->
+                        val items = validPreview.filter { it.risk == r }
+                        if (items.isNotEmpty()) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(ThorSpacing.sm), verticalAlignment = Alignment.CenterVertically) {
+                                RiskBadge(r, dark); Text(pl(R.plurals.items_count, items.size, items.size) + " · " + formatBytes(items.sumOf { it.sizeBytes }, locale))
+                            }
+                            items.take(3).forEach { Text("• ${it.name}", style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+                            if (items.size > 3) Text(s(R.string.confirm_and_more, items.size - 3), style = MaterialTheme.typography.bodySmall)
                         }
-                        items.take(3).forEach { Text("• ${it.name}", style = MaterialTheme.typography.bodySmall) }
-                        if (items.size > 3) Text("… en nog ${items.size - 3} meer", style = MaterialTheme.typography.bodySmall)
+                    }
+                    if (validPreview.isEmpty()) Text(s(R.string.confirm_no_valid))
+                }
+            }
+
+            Card(shape = MaterialTheme.shapes.large, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant), modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(ThorSpacing.md), verticalArrangement = Arrangement.spacedBy(ThorSpacing.sm)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(ThorSpacing.sm), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Filled.Lock, contentDescription = null); RiskBadge(Risk.NEVER, dark)
+                    }
+                    Text(pl(R.plurals.confirm_never_skipped, neverSkipped, neverSkipped))
+                }
+            }
+
+            if (skippedPreview.isNotEmpty()) {
+                Card(shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(ThorSpacing.md), verticalArrangement = Arrangement.spacedBy(ThorSpacing.sm)) {
+                        Text(s(R.string.confirm_skipped_title, skippedPreview.size), fontWeight = FontWeight.Bold)
+                        Text(s(R.string.confirm_skipped_sub))
+                        OutlinedButton(onClick = { expandedSkipped = !expandedSkipped }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+                            Text(s(if (expandedSkipped) R.string.confirm_hide_details else R.string.confirm_show_details))
+                        }
+                        AnimatedVisibility(visible = expandedSkipped) {
+                            Column(verticalArrangement = Arrangement.spacedBy(ThorSpacing.xs)) {
+                                skippedPreview.forEach { (f, why) ->
+                                    Row {
+                                        Text("• ${f.name} — ", style = MaterialTheme.typography.bodySmall)
+                                        ReasonText(why)
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
-                if (validPreview.isEmpty()) Text("Geen geldige items (zie overslaan hieronder).")
             }
-        }
 
-        // NOOIT-blok.
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("🔒"); RiskBadge(Risk.NEVER, dark)
-                }
-                Text("$neverSkipped item(s) zijn overgeslagen volgens de denylist. Ze zijn nooit meegeteld als verplaatsbaar en worden nooit verwijderd.")
-            }
-        }
-
-        if (skippedPreview.isNotEmpty()) {
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Overgeslagen bij her-controle net vóór de actie: ${skippedPreview.size}", fontWeight = FontWeight.Bold)
-                    Text("Bestaat niet meer, te nieuw geworden, of denylist.")
-                    OutlinedButton(onClick = { expandedSkipped = !expandedSkipped }, modifier = Modifier.fillMaxWidth()) {
-                        Text(if (expandedSkipped) "Verberg details" else "Toon details")
-                    }
-                    if (expandedSkipped) {
-                        skippedPreview.forEach { (f, why) -> Text("• ${f.name} — $why", style = MaterialTheme.typography.bodySmall) }
+            if (directItems.isNotEmpty()) {
+                Card(shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(ThorSpacing.md), verticalArrangement = Arrangement.spacedBy(ThorSpacing.sm)) {
+                        Text(s(R.string.confirm_direct_title), fontWeight = FontWeight.Bold)
+                        Text(pl(R.plurals.direct_delete_count, directItems.size, directItems.size))
                     }
                 }
             }
-        }
 
-        if (directItems.isNotEmpty()) {
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Direct verwijderen (geen prullenbak)", fontWeight = FontWeight.Bold)
-                    Text("${directItems.size} item(s): eigen cache en/of thumbnails met Alle bestanden. Wordt direct verwijderd (opnieuw aan te maken); dit wordt niet als prullenbak getoond.")
+            if (reportOnlyItems.isNotEmpty()) {
+                Card(shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(ThorSpacing.md), verticalArrangement = Arrangement.spacedBy(ThorSpacing.sm)) {
+                        Text(s(R.string.confirm_not_movable_title, reportOnlyItems.size), fontWeight = FontWeight.Bold)
+                        Text(s(R.string.confirm_not_movable_text))
+                        Text(pl(R.plurals.not_movable_count, reportOnlyItems.size, reportOnlyItems.size), style = MaterialTheme.typography.bodySmall)
+                        reportOnlyItems.take(5).forEach { Text("• ${it.name}", style = MaterialTheme.typography.bodySmall) }
+                    }
                 }
             }
-        }
 
-        if (reportOnlyItems.isNotEmpty()) {
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Niet verplaatsbaar in deze versie: ${reportOnlyItems.size}", fontWeight = FontWeight.Bold)
-                    Text("ThorCleanUp verwijdert die in deze versie niet. Dit zijn alleen-rapportage items (bijvoorbeeld uit zelfgekozen mappen). Ze worden niet meegenomen.")
-                    reportOnlyItems.take(5).forEach { Text("• ${it.name}", style = MaterialTheme.typography.bodySmall) }
+            if (hasReview) {
+                Card(shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth()) {
+                    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = reviewAck, onCheckedChange = { reviewAck = it })
+                        Text(s(R.string.confirm_review_ack), modifier = Modifier.weight(1f))
+                    }
                 }
             }
-        }
 
-        if (hasReview) {
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(checked = reviewAck, onCheckedChange = { reviewAck = it })
-                    Text("Ik begrijp het: REVIEW-items kunnen je laatste kopie zijn.")
-                }
-            }
-        }
+            if (exampleMode) Text(s(R.string.confirm_example_note), color = MaterialTheme.colorScheme.error)
 
-        if (exampleMode) {
-            Text("Voorbeeldweergavemodus: er gebeurt technisch niets. De knop hieronder vraagt geen systeemprullenbak aan en verwijdert geen bestanden.", color = MaterialTheme.colorScheme.error)
-        }
-
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(
-                onClick = onCancel, modifier = Modifier.weight(1f).focusRequester(cancelFocus)
-            ) { Text("Annuleren") }
+            // Stacked buttons: primary full width first, cancel below (first focus stays cancel).
             Button(
                 onClick = { onConfirm(validPreview, skippedPreview) },
                 enabled = validPreview.any { it.trashableViaMediaStore || isDirectDelete(it) } && (!hasReview || reviewAck) && !exampleMode,
-                modifier = Modifier.weight(1f),
-            ) { Text("Verplaats naar prullenbak") }
+                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+            ) { Text(s(R.string.confirm_move_to_trash)) }
+            OutlinedButton(
+                onClick = onCancel, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).focusRequester(cancelFocus),
+            ) { Text(s(R.string.common_cancel)) }
+            Text(s(R.string.confirm_first_focus_note), style = MaterialTheme.typography.bodySmall)
         }
-        Text("Eerste focus staat op Annuleren, bewust.", style = MaterialTheme.typography.bodySmall)
     }
 }
 
-// ---------------------------------------------------------------- Resultaat
+// ---------------------------------------------------------------- Result
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ResultScreen(
     selectedTotal: Int,
@@ -181,55 +231,79 @@ fun ResultScreen(
     var showFailed by remember { mutableStateOf(false) }
     val moved = outcome.movedToTrash + outcome.directDeleted + outcome.restored
     val accounted = moved + outcome.failed.size + outcome.skipped.size
+    val reduce = rememberReduceMotion()
+    val locale = activeLocale()
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(ThorSpacing.lg),
+        verticalArrangement = Arrangement.spacedBy(ThorSpacing.md),
     ) {
-        val (icon, title) = when {
-            outcome.exampleBlocked -> "🧪" to "Voorbeeldweergavemodus"
-            outcome.cancelledByUser -> "↩" to "Geannuleerd in het systeemscherm"
-            outcome.failed.isNotEmpty() && moved == 0 -> "⚠" to "Niet gelukt"
-            outcome.failed.isNotEmpty() || outcome.skipped.isNotEmpty() -> "◐" to "Gedeeltelijk klaar"
-            else -> "✓" to "Klaar"
-        }
-        Text(icon, style = MaterialTheme.typography.displayLarge)
-        Text(title, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-        Text(
-            "Geselecteerd: $selectedTotal · Verplaatst: ${outcome.movedToTrash} naar prullenbak · Direct verwijderd (eigen cache/thumbnails): ${outcome.directDeleted} · Hersteld: ${outcome.restored} · Mislukt: ${outcome.failed.size} · Overgeslagen: ${outcome.skipped.size}"
-        )
-        Text(
-            if (accounted == selectedTotal || selectedTotal == 0) "Telling klopt: geselecteerd = verplaatst + mislukt + overgeslagen."
-            else "Let op: de telling hierboven toont elke groep apart; controleer de details hieronder als iets ontbreekt."
-        )
-        if (outcome.cancelledByUser) {
-            Text("Je annuleerde in het Android-systeemscherm. Er is niets via de prullenbak verplaatst.")
-        }
-        if (outcome.exampleBlocked) {
-            Text(EXAMPLE_CHIP)
-        }
-        HonestText(HONEST_TRASH)
-        if (outcome.failed.isNotEmpty() || outcome.skipped.isNotEmpty()) {
-            OutlinedButton(onClick = { showFailed = !showFailed }, modifier = Modifier.fillMaxWidth()) {
-                Text(if (showFailed) "Verberg mislukte/overgeslagen items" else "Toon mislukte/overgeslagen items met reden")
+        val partial = outcome.failed.isNotEmpty() || outcome.skipped.isNotEmpty()
+        val fullyOk = !outcome.exampleBlocked && !outcome.cancelledByUser && outcome.failed.isEmpty() && outcome.skipped.isEmpty()
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            if (fullyOk) {
+                AnimatedCheck(reduceMotion = reduce, partial = false)
+            } else if (outcome.exampleBlocked) {
+                Icon(Icons.Filled.CheckCircle, contentDescription = null, modifier = Modifier.size(96.dp), tint = MaterialTheme.colorScheme.primary)
+            } else {
+                AnimatedCheck(reduceMotion = reduce, partial = true)
             }
-            if (showFailed) {
-                Card(modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        outcome.failed.forEach { (f, why) -> Text("Mislukt: ${f?.name ?: "?"} — $why", style = MaterialTheme.typography.bodySmall) }
-                        outcome.skipped.forEach { (f, why) -> Text("Overgeslagen: ${f?.name ?: "?"} — $why", style = MaterialTheme.typography.bodySmall) }
+        }
+        val title = when {
+            outcome.exampleBlocked -> s(R.string.result_example_title)
+            outcome.cancelledByUser -> s(R.string.result_cancelled_title)
+            outcome.failed.isNotEmpty() && moved == 0 -> s(R.string.result_failed)
+            partial -> s(R.string.result_partial)
+            else -> s(R.string.result_done)
+        }
+        Text(title, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, modifier = Modifier.fillMaxWidth(), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(ThorSpacing.sm), verticalArrangement = Arrangement.spacedBy(ThorSpacing.sm), modifier = Modifier.fillMaxWidth()) {
+            StatTile(s(R.string.result_done), outcome.movedToTrash + outcome.directDeleted + outcome.restored)
+            StatTile(s(R.string.result_failed), outcome.failed.size)
+            StatTile(s(R.string.common_trash), outcome.movedToTrash)
+        }
+        if (outcome.movedBytes > 0) {
+            Text(formatBytes(outcome.movedBytes, locale), style = MaterialTheme.typography.titleMedium)
+        }
+        Text(s(R.string.result_counts, selectedTotal, outcome.movedToTrash, outcome.directDeleted, outcome.restored, outcome.failed.size, outcome.skipped.size))
+        Text(s(if (accounted == selectedTotal || selectedTotal == 0) R.string.result_counts_ok else R.string.result_counts_warn))
+        if (outcome.cancelledByUser) Text(s(R.string.result_cancelled_text))
+        if (outcome.exampleBlocked) Text(s(R.string.example_chip))
+        HonestTextRes(R.string.honest_trash)
+        if (outcome.failed.isNotEmpty() || outcome.skipped.isNotEmpty()) {
+            OutlinedButton(onClick = { showFailed = !showFailed }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+                Text(s(if (showFailed) R.string.result_hide_failed else R.string.result_show_failed))
+            }
+            AnimatedVisibility(visible = showFailed) {
+                Card(shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(ThorSpacing.md), verticalArrangement = Arrangement.spacedBy(ThorSpacing.sm)) {
+                        outcome.failed.forEach { (f, why) -> Text(s(R.string.result_failed_line, f?.name ?: s(R.string.result_unknown_name), reasonResolved(why)), style = MaterialTheme.typography.bodySmall) }
+                        outcome.skipped.forEach { (f, why) -> Text(s(R.string.result_skipped_line, f?.name ?: s(R.string.result_unknown_name), reasonResolved(why)), style = MaterialTheme.typography.bodySmall) }
                     }
                 }
             }
         }
-        Button(onClick = onRestoreLastBatch, modifier = Modifier.fillMaxWidth().height(52.dp)) { Text("Prullenbak herstellen") }
-        OutlinedButton(onClick = onViewTrash, modifier = Modifier.fillMaxWidth()) { Text("Bekijk prullenbak") }
-        OutlinedButton(onClick = onBackToOverview, modifier = Modifier.fillMaxWidth()) { Text("Terug naar Overzicht") }
+        Button(onClick = onRestoreLastBatch, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(s(R.string.result_restore_trash)) }
+        OutlinedButton(onClick = onViewTrash, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text(s(R.string.result_view_trash)) }
+        OutlinedButton(onClick = onBackToOverview, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text(s(R.string.result_back_overview)) }
     }
 }
 
-// ---------------------------------------------------------------- Prullenbak
+@Composable
+private fun reasonResolved(r: LocalizedReason): String =
+    if (r.args.isEmpty()) stringResource(r.res) else stringResource(r.res, *r.args.toTypedArray())
 
-data class TrashUiEntry(val entry: com.thorcleanup.app.data.TrashLogEntry, val exists: Boolean)
+@Composable
+private fun StatTile(label: String, value: Int) {
+    Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = MaterialTheme.shapes.medium) {
+        Column(Modifier.padding(ThorSpacing.md), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("$value", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            Text(label, style = MaterialTheme.typography.labelMedium)
+        }
+    }
+}
+
+// ---------------------------------------------------------------- Trash
 
 @Composable
 fun TrashScreen(
@@ -239,43 +313,42 @@ fun TrashScreen(
     onRestoreLastBatch: () -> Unit,
     onBack: () -> Unit,
 ) {
-    Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = onBack) { Text("← Terug") }
-            Text("Prullenbak", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-        }
-        if (exampleMode) ExampleChip()
-        HonestText(HONEST_TRASH_LOG)
-        HonestText(HONEST_TRASH)
-        Text("Er is bewust géén 'Prullenbak legen'-knop: leegmaken gebeurt automatisch door Android na ±30 dagen, of door jou in de app Bestanden.")
-        if (entries.isEmpty()) {
-            Text("Leeg. ThorCleanUp heeft nog niets naar de prullenbak verplaatst dat hier gelogd staat.", style = MaterialTheme.typography.bodyLarge)
-        } else {
-            OutlinedButton(onClick = onRestoreLastBatch, modifier = Modifier.fillMaxWidth()) { Text("Herstel laatste batch") }
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(entries) { e ->
-                    Card(modifier = Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(e.entry.name, fontWeight = FontWeight.SemiBold)
-                            Text(e.entry.displayPath, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(
-                                "${formatBytes(e.entry.sizeBytes)} · verplaatst op ${com.thorcleanup.app.formatDateNl(e.entry.trashedAtMs)} · batch ${e.entry.batchId}",
-                                style = MaterialTheme.typography.bodySmall,
-                            )
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Surface(shape = MaterialTheme.shapes.small, color = if (e.exists) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.errorContainer) {
-                                    Text(
-                                        if (e.exists) "✓ Herstelbaar" else "⚠ Niet meer beschikbaar",
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                        style = MaterialTheme.typography.labelMedium,
-                                    )
+    val locale = activeLocale()
+    Column(Modifier.fillMaxSize()) {
+        ScreenHeader(s(R.string.trash_title), onBack = onBack)
+        Column(Modifier.fillMaxSize().padding(horizontal = ThorSpacing.lg).padding(bottom = ThorSpacing.lg), verticalArrangement = Arrangement.spacedBy(ThorSpacing.md)) {
+            if (exampleMode) ExampleChip()
+            HonestTextRes(R.string.honest_trash_log)
+            HonestTextRes(R.string.honest_trash)
+            Text(s(R.string.trash_no_empty_button))
+            if (entries.isEmpty()) {
+                Box(Modifier.fillMaxWidth().padding(vertical = ThorSpacing.xxl), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(ThorSpacing.md)) {
+                        Box(Modifier.size(96.dp).clip(androidx.compose.foundation.shape.CircleShape).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
+                            Icon(Icons.Filled.DeleteOutline, contentDescription = null, modifier = Modifier.size(48.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Text(s(R.string.trash_empty), style = MaterialTheme.typography.bodyLarge)
+                    }
+                }
+            } else {
+                OutlinedButton(onClick = onRestoreLastBatch, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text(s(R.string.trash_restore_last_batch)) }
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(ThorSpacing.sm), modifier = Modifier.weight(1f)) {
+                    items(entries, key = { it.entry.uri + it.entry.trashedAtMs }) { e ->
+                        Card(shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(ThorSpacing.md), verticalArrangement = Arrangement.spacedBy(ThorSpacing.sm)) {
+                                Text(e.entry.name, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                Text(e.entry.displayPath, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(s(R.string.trash_moved_on, formatDate(e.entry.trashedAtMs, locale), e.entry.batchId), style = MaterialTheme.typography.bodySmall)
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(ThorSpacing.sm)) {
+                                    Surface(shape = MaterialTheme.shapes.small, color = if (e.exists) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.errorContainer) {
+                                        Text(s(if (e.exists) R.string.trash_restorable else R.string.trash_not_available), modifier = Modifier.padding(horizontal = ThorSpacing.sm, vertical = ThorSpacing.xs), style = MaterialTheme.typography.labelMedium)
+                                    }
+                                    Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = MaterialTheme.shapes.small) {
+                                        Text(s(R.string.trash_batch_chip, e.entry.batchId.takeLast(6)), modifier = Modifier.padding(horizontal = ThorSpacing.sm, vertical = ThorSpacing.xs), style = MaterialTheme.typography.labelSmall)
+                                    }
+                                    if (e.exists) OutlinedButton(onClick = { onRestore(e) }, enabled = !exampleMode) { Text(s(R.string.trash_restore)) }
                                 }
-                                if (e.exists) {
-                                    OutlinedButton(onClick = { onRestore(e) }, enabled = !exampleMode) { Text("Herstellen") }
-                                }
-                            }
-                            if (!e.exists) {
-                                Text("Dit item bestaat niet meer in de mediabibliotheek (mogelijk al hersteld of automatisch gewist). Geen crash; het log blijft staan ter controle.")
+                                if (!e.exists) Text(s(R.string.trash_gone_note), style = MaterialTheme.typography.bodySmall)
                             }
                         }
                     }
@@ -285,17 +358,22 @@ fun TrashScreen(
     }
 }
 
-// ---------------------------------------------------------------- Instellingen
+// ---------------------------------------------------------------- Settings
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
     themeLabel: String, onThemeChange: (String) -> Unit,
+    appLanguage: AppLanguage, onLanguageChange: (AppLanguage) -> Unit,
+    currentVersion: String, updateStatus: UpdateStatus, lastCheckedMs: Long,
+    onCheckUpdate: () -> Unit, onDownloadUpdate: () -> Unit, onInstallUpdate: () -> Unit,
+    canRequestInstalls: Boolean, onAllowInstallSettings: () -> Unit,
     confirmBeforeMove: Boolean, onConfirmBeforeMoveChange: (Boolean) -> Unit,
     notificationsOn: Boolean, onNotificationsChange: (Boolean) -> Unit,
     minAgeDays: Int, onMinAgeChange: (Int) -> Unit,
     minSizeMb: Int, onMinSizeChange: (Int) -> Unit,
     hasMediaPermission: Boolean, hasAllFiles: Boolean, hasUsageAccess: Boolean, notifGranted: Boolean,
-    safTreeLabels: List<Pair<String, String>>, // uriString -> label
+    safTreeLabels: List<Pair<String, String>>,
     onPickSaf: () -> Unit, onRevokeSaf: (String) -> Unit,
     onOpenMediaSettings: () -> Unit, onOpenAllFilesSettings: () -> Unit,
     onOpenUsageAccessSettings: () -> Unit, onOpenNotificationSettings: () -> Unit,
@@ -307,94 +385,167 @@ fun SettingsScreen(
 ) {
     var excludedText by remember(excludedNamesText) { mutableStateOf(excludedNamesText) }
     var showLog by remember { mutableStateOf(false) }
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = onBack) { Text("← Terug") }
-            Text("Instellingen", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-        }
-
-        Text("Drempels", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-        Text("Een instelling kan een regelminimum alleen verhogen (effectief = max(regel, instelling)). 0 = regelstandaard.")
-        StepperRow("Minimumleeftijd extra (dagen)", minAgeDays, listOf(0, 7, 14, 30, 60, 90, 180, 365)) { onMinAgeChange(it) }
-        StepperRow("Minimumgrootte voor 'groot' (MB)", minSizeMb, listOf(0, 256, 512, 1024, 2048, 4096)) { onMinSizeChange(it) }
-
-        Text("Thema", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("SYSTEM" to "Systeem", "LIGHT" to "Licht", "DARK" to "Donker").forEach { (k, lbl) ->
-                androidx.compose.material3.FilterChip(
-                    selected = themeLabel == k, onClick = { onThemeChange(k) }, label = { Text(lbl) }
-                )
+    var showNotes by remember { mutableStateOf(false) }
+    val locale = activeLocale()
+    Column(Modifier.fillMaxSize()) {
+        ScreenHeader(s(R.string.settings_title), onBack = onBack)
+        Column(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(ThorSpacing.lg),
+            verticalArrangement = Arrangement.spacedBy(ThorSpacing.md),
+        ) {
+            // Language first
+            SettingsGroupCard(s(R.string.settings_language)) {
+                LanguageRadioRows(appLanguage, onLanguageChange)
             }
-        }
-        Text("Thema wisselt live; geen dynamische kleur in v1.")
 
-        SwitchRow("Bevestig vóór verplaatsen", confirmBeforeMove, onConfirmBeforeMoveChange,
-            "Standaard aan. Het Android-systeemscherm voor de prullenbak blijft altijd verschijnen, ook als dit uitstaat.")
-        SwitchRow("Meldingen", notificationsOn, { v ->
-            onNotificationsChange(v)
-        }, "Alleen als je meldingen wilt; ThorCleanUp vraagt POST_NOTIFICATIONS (API 33+) pas bij aanzetten en gebruikt verder geen meldingen in v1.")
-
-        Text("Permissies", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-        PermissionRow("Mediatoegang", hasMediaPermission, onOpenMediaSettings)
-        PermissionRow("Alle bestanden toegang", hasAllFiles, onOpenAllFilesSettings)
-        PermissionRow("Toegang tot opslaggebruik (cachelijst)", hasUsageAccess, onOpenUsageAccessSettings)
-        PermissionRow("Meldingen", notifGranted, onOpenNotificationSettings)
-
-        Text("Zelfgekozen mappen (SAF)", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-        if (safTreeLabels.isEmpty()) Text("Nog geen mappen gekozen.")
-        safTreeLabels.forEach { (uri, label) ->
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Row(Modifier.padding(12.dp).fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text(label, modifier = Modifier.weight(1f))
-                    OutlinedButton(onClick = { onRevokeSaf(uri) }) { Text("Intrekken") }
+            // Updates right after language
+            SettingsGroupCard(s(R.string.settings_updates)) {
+                Text(s(R.string.settings_current_version, currentVersion), fontWeight = FontWeight.SemiBold)
+                Text(s(R.string.update_honest), style = MaterialTheme.typography.bodySmall)
+                Text(
+                    if (lastCheckedMs > 0) s(R.string.update_last_checked, formatDate(lastCheckedMs, locale)) else s(R.string.update_never_checked),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                when (val st = updateStatus) {
+                    is UpdateStatus.Idle -> {}
+                    is UpdateStatus.Checking -> {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(ThorSpacing.sm)) {
+                            LinearProgressIndicator(modifier = Modifier.weight(1f))
+                            Text(s(R.string.update_checking))
+                        }
+                    }
+                    is UpdateStatus.UpToDate -> Row(horizontalArrangement = Arrangement.spacedBy(ThorSpacing.sm), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.primary); Text(s(R.string.update_up_to_date))
+                    }
+                    is UpdateStatus.Available -> {
+                        Text(s(R.string.update_available_title, st.version), fontWeight = FontWeight.Bold)
+                        if (st.notes.isNotBlank()) {
+                            OutlinedButton(onClick = { showNotes = !showNotes }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text(s(R.string.update_notes)) }
+                            AnimatedVisibility(visible = showNotes) {
+                                Text(st.notes.take(2000), style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                        Button(onClick = onDownloadUpdate, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
+                            Text(if (st.sizeBytes != null && st.sizeBytes > 0) s(R.string.update_download_size, formatBytes(st.sizeBytes, locale)) else s(R.string.update_download))
+                        }
+                    }
+                    is UpdateStatus.Downloading -> {
+                        Text(s(R.string.update_downloading, st.percent), fontWeight = FontWeight.SemiBold)
+                        LinearProgressIndicator(progress = { st.percent / 100f }, modifier = Modifier.fillMaxWidth())
+                    }
+                    is UpdateStatus.Downloaded -> {
+                        Text(s(R.string.update_downloaded))
+                        if (!canRequestInstalls) {
+                            Text(s(R.string.update_install_permission_hint), style = MaterialTheme.typography.bodySmall)
+                            OutlinedButton(onClick = onAllowInstallSettings, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text(s(R.string.update_allow_install)) }
+                        } else {
+                            Button(onClick = onInstallUpdate, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(s(R.string.update_install)) }
+                        }
+                    }
+                    is UpdateStatus.Installing -> Text(s(R.string.update_install))
+                    is UpdateStatus.Error -> {
+                        Row(horizontalArrangement = Arrangement.spacedBy(ThorSpacing.sm), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Filled.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+                            Text(st.message, modifier = Modifier.weight(1f))
+                        }
+                        OutlinedButton(onClick = onCheckUpdate, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text(s(R.string.update_retry)) }
+                    }
+                }
+                if (updateStatus !is UpdateStatus.Checking && updateStatus !is UpdateStatus.Downloading) {
+                    OutlinedButton(onClick = onCheckUpdate, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text(s(R.string.settings_check_updates)) }
                 }
             }
-        }
-        OutlinedButton(onClick = onPickSaf, modifier = Modifier.fillMaxWidth()) { Text("Map kiezen…") }
-        Text("SAF-items zijn in v1 alleen-rapportage: ThorCleanUp verwijdert daar niets.")
 
-        Text("Uitgesloten namen", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-        Text("Map- of bestandsnamen die nooit meedoen (één per regel, op MediaStore-displayname en padfragmenten).")
-        OutlinedTextField(
-            value = excludedText, onValueChange = { excludedText = it },
-            label = { Text("Uitgesloten namen (één per regel)") },
-            modifier = Modifier.fillMaxWidth().height(120.dp),
-        )
-        OutlinedButton(
-            onClick = { onExcludedSave(excludedText) },
-            modifier = Modifier.fillMaxWidth(),
-        ) { Text("Opslaan") }
-        Text("Let op: pas toe na een nieuwe scan.", style = MaterialTheme.typography.bodySmall)
+            SettingsGroupCard(s(R.string.settings_thresholds)) {
+                Text(s(R.string.settings_thresholds_text))
+                StepperRow(s(R.string.settings_min_age), minAgeDays, listOf(0, 7, 14, 30, 60, 90, 180, 365)) { onMinAgeChange(it) }
+                StepperRow(s(R.string.settings_min_size), minSizeMb, listOf(0, 256, 512, 1024, 2048, 4096)) { onMinSizeChange(it) }
+            }
 
-        Text("Over ThorCleanUp", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-        Text("Versie 1.0.0 (versionCode 1). Dry-run blijft het uitgangspunt: niets wordt verplaatst zonder bevestiging, de denylist wint altijd, en het Android-systeemprullenbakscherm is verplicht voor MediaStore-items.")
-        HonestText(HONEST_SCOPE)
-        OutlinedButton(onClick = { showLog = !showLog }, modifier = Modifier.fillMaxWidth()) {
-            Text(if (showLog) "Verberg log" else "Log bekijken (eigen actielog)")
+            SettingsGroupCard(s(R.string.settings_theme)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(ThorSpacing.sm), verticalArrangement = Arrangement.spacedBy(ThorSpacing.sm)) {
+                    listOf("SYSTEM" to s(R.string.settings_theme_system), "LIGHT" to s(R.string.settings_theme_light), "DARK" to s(R.string.settings_theme_dark)).forEach { (k, lbl) ->
+                        FilterChip(selected = themeLabel == k, onClick = { onThemeChange(k) }, label = { Text(lbl) })
+                    }
+                }
+                Text(s(R.string.settings_theme_note), style = MaterialTheme.typography.bodySmall)
+                SwitchRow(s(R.string.settings_confirm_before), confirmBeforeMove, onConfirmBeforeMoveChange, s(R.string.settings_confirm_before_hint))
+                SwitchRow(s(R.string.settings_notifications), notificationsOn, onNotificationsChange, s(R.string.settings_notifications_hint))
+            }
+
+            SettingsGroupCard(s(R.string.settings_permissions)) {
+                PermissionRow(s(R.string.settings_perm_media), hasMediaPermission, onOpenMediaSettings)
+                PermissionRow(s(R.string.settings_perm_allfiles), hasAllFiles, onOpenAllFilesSettings)
+                PermissionRow(s(R.string.settings_perm_usage), hasUsageAccess, onOpenUsageAccessSettings)
+                PermissionRow(s(R.string.settings_perm_notifications), notifGranted, onOpenNotificationSettings)
+            }
+
+            SettingsGroupCard(s(R.string.settings_saf)) {
+                if (safTreeLabels.isEmpty()) Text(s(R.string.settings_saf_none))
+                safTreeLabels.forEach { (uri, label) ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text(label, modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        OutlinedButton(onClick = { onRevokeSaf(uri) }) { Text(s(R.string.settings_saf_revoke)) }
+                    }
+                }
+                OutlinedButton(onClick = onPickSaf, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text(s(R.string.onboarding_choose_folder)) }
+                Text(s(R.string.settings_saf_note))
+            }
+
+            SettingsGroupCard(s(R.string.settings_excluded)) {
+                Text(s(R.string.settings_excluded_text))
+                OutlinedTextField(
+                    value = excludedText, onValueChange = { excludedText = it },
+                    label = { Text(s(R.string.settings_excluded_label)) },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 120.dp),
+                )
+                OutlinedButton(onClick = { onExcludedSave(excludedText) }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text(s(R.string.common_save)) }
+                Text(s(R.string.settings_excluded_apply_note), style = MaterialTheme.typography.bodySmall)
+            }
+
+            SettingsGroupCard(s(R.string.settings_about)) {
+                Text(s(R.string.settings_about_text))
+                HonestTextRes(R.string.honest_scope)
+                OutlinedButton(onClick = { showLog = !showLog }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+                    Text(s(if (showLog) R.string.settings_hide_log else R.string.settings_show_log))
+                }
+                AnimatedVisibility(visible = showLog) { Text(logText, style = MaterialTheme.typography.bodySmall) }
+                OutlinedButton(onClick = onResetOnboarding, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text(s(R.string.settings_reset_onboarding)) }
+            }
+            Spacer(Modifier.size(ThorSpacing.xxl))
         }
-        if (showLog) Text(logText, style = MaterialTheme.typography.bodySmall)
-        OutlinedButton(onClick = onResetOnboarding, modifier = Modifier.fillMaxWidth()) { Text("Onboarding opnieuw tonen") }
+    }
+}
+
+@Composable
+private fun SettingsGroupCard(title: String, content: @Composable () -> Unit) {
+    Card(shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(ThorSpacing.lg), verticalArrangement = Arrangement.spacedBy(ThorSpacing.md)) {
+            Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            content()
+        }
     }
 }
 
 @Composable
 private fun StepperRow(label: String, value: Int, options: List<Int>, onChange: (Int) -> Unit) {
     val idx = options.indexOf(value).let { if (it < 0) 0 else it }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ThorSpacing.sm), verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.weight(1f))
-        OutlinedButton(onClick = { onChange(options[maxOf(0, idx - 1)]) }) { Text("−") }
+        IconButton(onClick = { onChange(options[maxOf(0, idx - 1)]) }, modifier = Modifier.size(48.dp)) {
+            Icon(Icons.Filled.Remove, contentDescription = s(R.string.settings_stepper_decrease, label))
+        }
         Text("$value", fontWeight = FontWeight.Bold)
-        OutlinedButton(onClick = { onChange(options[minOf(options.lastIndex, idx + 1)]) }) { Text("+") }
+        IconButton(onClick = { onChange(options[minOf(options.lastIndex, idx + 1)]) }, modifier = Modifier.size(48.dp)) {
+            Icon(Icons.Filled.Add, contentDescription = s(R.string.settings_stepper_increase, label))
+        }
     }
 }
 
 @Composable
 private fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit, hint: String) {
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+    Column(verticalArrangement = Arrangement.spacedBy(ThorSpacing.xs)) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Text(label, Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
             Switch(checked = checked, onCheckedChange = onChange)
         }
@@ -404,11 +555,13 @@ private fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Un
 
 @Composable
 private fun PermissionRow(label: String, granted: Boolean, onOpen: () -> Unit) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), horizontalArrangement = Arrangement.spacedBy(ThorSpacing.sm), verticalAlignment = Alignment.CenterVertically) {
+        if (granted) Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+        else Icon(Icons.Filled.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.error)
         Column(Modifier.weight(1f)) {
             Text(label, fontWeight = FontWeight.SemiBold)
-            Text(if (granted) "Verleend ✓" else "Niet verleend", style = MaterialTheme.typography.bodySmall)
+            Text(s(if (granted) R.string.settings_granted else R.string.settings_not_granted), style = MaterialTheme.typography.bodySmall)
         }
-        OutlinedButton(onClick = onOpen) { Text("Instellingen") }
+        OutlinedButton(onClick = onOpen) { Text(s(R.string.settings_open_settings)) }
     }
 }

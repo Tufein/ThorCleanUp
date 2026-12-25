@@ -13,6 +13,9 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.os.StatFs
+import android.app.LocaleManager
+import android.content.res.Configuration
+import android.os.LocaleList
 import android.os.storage.StorageManager
 import android.provider.MediaStore
 import android.provider.Settings
@@ -36,6 +39,7 @@ import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import com.thorcleanup.app.data.AppLanguage
 import com.thorcleanup.app.data.Prefs
 import com.thorcleanup.app.data.ThemeMode
 import com.thorcleanup.app.data.TrashLogEntry
@@ -57,6 +61,9 @@ import com.thorcleanup.app.ui.SortMode
 import com.thorcleanup.app.ui.ThorTheme
 import com.thorcleanup.app.ui.TrashScreen
 import com.thorcleanup.app.ui.TrashUiEntry
+import com.thorcleanup.app.update.UpdateService
+import com.thorcleanup.app.update.UpdateStatus
+import com.thorcleanup.app.update.isNewerVersion
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -64,6 +71,16 @@ import kotlinx.coroutines.launch
 enum class Screen { ONBOARDING, DASHBOARD, RESULTS, DETAIL, CONFIRM, RESULT, TRASH, SETTINGS }
 
 class MainActivity : ComponentActivity() {
+    override fun attachBaseContext(newBase: Context) {
+        val langTag = newBase.getSharedPreferences("thorcleanup", Context.MODE_PRIVATE).getString("app_language", "") ?: ""
+        val wrapped = if (langTag.isNotBlank() && Build.VERSION.SDK_INT < 33) {
+            val locale = java.util.Locale.forLanguageTag(langTag)
+            val config = Configuration(newBase.resources.configuration)
+            config.setLocale(locale)
+            newBase.createConfigurationContext(config)
+        } else newBase
+        super.attachBaseContext(wrapped)
+    }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
@@ -86,6 +103,20 @@ fun hasMediaPermission(ctx: Context): Boolean {
 }
 
 fun hasAllFiles(): Boolean = Build.VERSION.SDK_INT < 30 || Environment.isExternalStorageManager()
+
+/** Robust chain: app-specific page -> global page -> app details. Never crashes. */
+fun openAllFilesSettings(activity: Activity) {
+    val pkg = activity.packageName
+    val attempts = listOf(
+        Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$pkg")),
+        Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION),
+        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$pkg")),
+    )
+    for (intent in attempts) {
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        try { activity.startActivity(intent); return } catch (e: Exception) { /* next fallback */ }
+    }
+}
 
 fun hasUsageAccess(ctx: Context): Boolean {
     val appOps = ctx.getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
@@ -139,10 +170,13 @@ fun ThorApp(activity: ComponentActivity) {
     var neverSkipped by remember { mutableStateOf(prefs.lastScanNeverSkipped) }
     var incomplete by remember { mutableStateOf(false) }
     var lastScanMs by remember { mutableStateOf(prefs.lastScanMs) }
-    var lastScanScope by remember { mutableStateOf(prefs.lastScanScope) }
+    var lastScanScopes by remember { mutableStateOf(prefs.lastScanScopeKinds) }
+    var lastScanSafCount by remember { mutableStateOf(prefs.lastScanSafCount) }
+    var appLanguage by remember { mutableStateOf(prefs.appLanguage) }
     var scanning by remember { mutableStateOf(false) }
     var scanProgress by remember { mutableStateOf(0f) }
-    var scanLabel by remember { mutableStateOf("") }
+    var scanLabelRes by remember { mutableStateOf(0) }
+    var scanLabelArg by remember { mutableStateOf<String?>(null) }
     var scanJob by remember { mutableStateOf<Job?>(null) }
 
     var mediaGranted by remember { mutableStateOf(hasMediaPermission(ctx)) }
@@ -165,8 +199,8 @@ fun ThorApp(activity: ComponentActivity) {
 
     // Pending trash/restore actie (via systeem-PendingIntent).
     var pendingTrashFindings by remember { mutableStateOf<List<Finding>>(emptyList()) }
-    var pendingDirectResults by remember { mutableStateOf<Pair<Int, List<Pair<Finding?, String>>>>(0 to emptyList()) }
-    var pendingSkipped by remember { mutableStateOf<List<Pair<Finding, String>>>(emptyList()) }
+    var pendingDirectResults by remember { mutableStateOf<Pair<Int, List<Pair<Finding?, LocalizedReason>>>>(0 to emptyList()) }
+    var pendingSkipped by remember { mutableStateOf<List<Pair<Finding, LocalizedReason>>>(emptyList()) }
     var pendingRestoreEntries by remember { mutableStateOf<List<TrashLogEntry>>(emptyList()) }
 
     // Vernieuw permissiestatus bij onResume (ook in Instellingen).
@@ -228,7 +262,7 @@ fun ThorApp(activity: ComponentActivity) {
                 trashVersion++
                 Outcome(restored = entries.size)
             } else {
-                Outcome(cancelledByUser = true, skipped = entries.map { e -> Finding(e.uri, e.name, e.displayPath, e.sizeBytes, e.modifiedMs, "duplicates", Risk.REVIEW, "", false, null, SourceType.SAF) to "Herstellen geannuleerd in het systeemscherm." })
+                Outcome(cancelledByUser = true, skipped = entries.map { e -> Finding(e.uri, e.name, e.displayPath, e.sizeBytes, e.modifiedMs, "duplicates", Risk.REVIEW, R.string.reason_duplicate, emptyList(), 0, false, null, SourceType.SAF) to LocalizedReason(R.string.outcome_restore_cancelled_system) })
             }
             lastSelectedTotal = entries.size
             screen = Screen.RESULT
@@ -256,7 +290,7 @@ fun ThorApp(activity: ComponentActivity) {
             Outcome(
                 movedToTrash = 0, directDeleted = directOk,
                 failed = directFailed,
-                skipped = skipped + batch.map { f -> f to "Niet verplaatst: systeemscherm geannuleerd of niet bevestigd." },
+                skipped = skipped + batch.map { f -> f to LocalizedReason(R.string.outcome_not_moved_system) },
                 cancelledByUser = !ok,
             )
         }
@@ -273,18 +307,18 @@ fun ThorApp(activity: ComponentActivity) {
         if (exampleMode) {
             // Gesimuleerde scan met nepdata; nooit echte acties.
             scanJob?.cancel()
-            scanning = true; scanProgress = 0f; scanLabel = "Voorbeeldscan…"
+            scanning = true; scanProgress = 0f; scanLabelRes = R.string.scan_example_start; scanLabelArg = null
             scanJob = scope.launch {
-                val steps = listOf(0.15f to "Voorbeeld: mediabibliotheek doorzoeken…", 0.45f to "Voorbeeld: duplicaten tellen (nep)…", 0.75f to "Voorbeeld: zelfgekozen mappen (nep)…", 1f to "Klaar.")
-                for ((p, label) in steps) {
-                    delay(300); scanProgress = p; scanLabel = label
+                val steps = listOf(0.15f to R.string.scan_example_media, 0.45f to R.string.scan_example_duplicates, 0.75f to R.string.scan_example_saf, 1f to R.string.scan_done)
+                for ((p, labelRes) in steps) {
+                    delay(300); scanProgress = p; scanLabelRes = labelRes; scanLabelArg = null
                 }
                 val now = System.currentTimeMillis()
                 findings = fakeFindings(now)
                 neverSkipped = findings.count { it.risk == Risk.NEVER }
                 incomplete = false
                 lastScanMs = now
-                lastScanScope = "Voorbeeldweergave (nepgegevens)"
+                lastScanScopes = listOf(ScopeKind.EXAMPLE_PREVIEW); lastScanSafCount = 0
                 // Verse scan selecteert alleen VEILIG-categorieën vooraf.
                 selectedIds = findings.filter { it.risk == Risk.SAFE }.map { it.id }.toSet()
                 scanning = false
@@ -292,26 +326,27 @@ fun ThorApp(activity: ComponentActivity) {
             return
         }
         scanJob?.cancel()
-        scanning = true; scanProgress = 0f; scanLabel = "Starten…"
+        scanning = true; scanProgress = 0f; scanLabelRes = R.string.scan_starting; scanLabelArg = null
         val granted = hasMediaPermission(ctx)
         scanJob = scope.launch {
             try {
-                val res = scanner.scan(granted) { p, label ->
-                    scanProgress = p; scanLabel = label
+                val res = scanner.scan(granted) { p, labelRes ->
+                    scanProgress = p; scanLabelRes = labelRes; scanLabelArg = null
                 }
                 findings = res.findings
                 neverSkipped = res.neverSkipped
                 incomplete = res.incomplete
                 lastScanMs = System.currentTimeMillis()
-                lastScanScope = res.scopeText
+                lastScanScopes = res.scopes; lastScanSafCount = res.safCount
                 prefs.lastScanMs = lastScanMs
-                prefs.lastScanScope = lastScanScope
+                prefs.lastScanScopeKinds = res.scopes
+                prefs.lastScanSafCount = res.safCount
                 prefs.lastScanNeverSkipped = neverSkipped
                 selectedIds = findings.filter { it.risk == Risk.SAFE }.map { it.id }.toSet()
             } catch (e: kotlinx.coroutines.CancellationException) {
-                scanLabel = "Scan gestopt."
+                scanLabelRes = R.string.scan_stopped; scanLabelArg = null
             } catch (e: Exception) {
-                scanLabel = "Scanfout: ${e.message}"
+                scanLabelRes = R.string.scan_error; scanLabelArg = e.message ?: ""
                 incomplete = true
             } finally {
                 scanning = false
@@ -319,7 +354,7 @@ fun ThorApp(activity: ComponentActivity) {
         }
     }
 
-    fun executeConfirm(valid: List<Finding>, skipped: List<Pair<Finding, String>>) {
+    fun executeConfirm(valid: List<Finding>, skipped: List<Pair<Finding, LocalizedReason>>) {
         if (exampleMode) {
             lastSelectedTotal = valid.size + skipped.size
             outcome = Outcome(exampleBlocked = true)
@@ -329,7 +364,7 @@ fun ThorApp(activity: ComponentActivity) {
         // Actielaag: NOOIT nooit — dubbele check in TrashActions.revalidate zat al in ConfirmScreen,
         // hier nogmaals bewaken.
         val safeValid = valid.filter { it.risk != Risk.NEVER }
-        val extraSkipped = valid.filter { it.risk == Risk.NEVER }.map { it to "NOOIT-item (denylist) — nooit selecteerbaar." }
+        val extraSkipped = valid.filter { it.risk == Risk.NEVER }.map { it to LocalizedReason(R.string.skip_never_denylist) }
         val allSkipped = skipped + extraSkipped
         lastSelectedTotal = safeValid.size + allSkipped.size
 
@@ -338,14 +373,14 @@ fun ThorApp(activity: ComponentActivity) {
         val reportOnly = safeValid.filter { !isDirectDelete(it) && !it.trashableViaMediaStore }
 
         var directOk = 0
-        val directFailed = mutableListOf<Pair<Finding?, String>>()
+        val directFailed = mutableListOf<Pair<Finding?, LocalizedReason>>()
         direct.forEach { f ->
-            if (trashActions.directDelete(f)) directOk++ else directFailed += f to "Direct verwijderen mislukt (bestand niet bereikbaar of al weg)."
+            if (trashActions.directDelete(f)) directOk++ else directFailed += f to LocalizedReason(R.string.outcome_direct_failed)
         }
         val directIds = direct.map { it.id }.toSet()
-        val allSkippedOut: List<Pair<Finding?, String>> =
+        val allSkippedOut: List<Pair<Finding?, LocalizedReason>> =
             allSkipped.map { it.first to it.second } +
-                reportOnly.map { it to "ThorCleanUp verwijdert die in deze versie niet (alleen rapportage)." }
+                reportOnly.map { it to LocalizedReason(R.string.outcome_report_only) }
 
         if (trashable.isEmpty()) {
             val movedIds = directIds
@@ -360,7 +395,7 @@ fun ThorApp(activity: ComponentActivity) {
         if (sender == null) {
             outcome = Outcome(
                 directDeleted = directOk, failed = directFailed,
-                skipped = allSkippedOut + trashable.map { it to "MediaStore-prullenbak niet beschikbaar." },
+                skipped = allSkippedOut + trashable.map { it to LocalizedReason(R.string.outcome_trash_unavailable) },
             )
             screen = Screen.RESULT
             return
@@ -378,7 +413,7 @@ fun ThorApp(activity: ComponentActivity) {
         if (exampleMode || entries.isEmpty()) {
             lastSelectedTotal = entries.size
             outcome = Outcome(exampleBlocked = exampleMode, skipped = entries.map { e ->
-                Finding(e.uri, e.name, e.displayPath, e.sizeBytes, e.modifiedMs, "duplicates", Risk.REVIEW, "", false, null, SourceType.SAF) to "Herstellen niet uitgevoerd (voorbeeldmodus of lege selectie)."
+                Finding(e.uri, e.name, e.displayPath, e.sizeBytes, e.modifiedMs, "duplicates", Risk.REVIEW, R.string.reason_duplicate, emptyList(), 0, false, null, SourceType.SAF) to LocalizedReason(R.string.outcome_restore_not_done)
             })
             screen = Screen.RESULT
             return
@@ -388,7 +423,7 @@ fun ThorApp(activity: ComponentActivity) {
         if (sender == null) {
             lastSelectedTotal = entries.size
             outcome = Outcome(skipped = entries.map { e ->
-                Finding(e.uri, e.name, e.displayPath, e.sizeBytes, e.modifiedMs, "duplicates", Risk.REVIEW, "", false, null, SourceType.SAF) to "Herstellen via systeemprullenbak niet beschikbaar."
+                Finding(e.uri, e.name, e.displayPath, e.sizeBytes, e.modifiedMs, "duplicates", Risk.REVIEW, R.string.reason_duplicate, emptyList(), 0, false, null, SourceType.SAF) to LocalizedReason(R.string.outcome_restore_unavailable)
             })
             screen = Screen.RESULT
             return
@@ -396,6 +431,62 @@ fun ThorApp(activity: ComponentActivity) {
         pendingRestoreEntries = entries
         launchTrashSender(sender)
     }
+
+    // ---- OTA updates + language ----
+    var updateStatus by remember { mutableStateOf<UpdateStatus>(UpdateStatus.Idle) }
+    var lastUpdateCheckMs by remember { mutableStateOf(prefs.lastUpdateCheckMs) }
+    var updateBannerDismissed by remember { mutableStateOf(false) }
+    val currentVersion = remember { UpdateService.currentVersionName(ctx) }
+    fun checkForUpdates(manual: Boolean) {
+        val now = System.currentTimeMillis()
+        if (!manual && now - lastUpdateCheckMs < 24 * 60 * 60 * 1000L && lastUpdateCheckMs > 0) return
+        if (updateStatus is UpdateStatus.Checking || updateStatus is UpdateStatus.Downloading) return
+        updateStatus = UpdateStatus.Checking
+        scope.launch {
+            try {
+                val rel = UpdateService.fetchLatest()
+                lastUpdateCheckMs = System.currentTimeMillis(); prefs.lastUpdateCheckMs = lastUpdateCheckMs
+                updateStatus = if (isNewerVersion(rel.tag, currentVersion)) {
+                    UpdateStatus.Available(rel.tag.removePrefix("v"), rel.body, rel.apkUrl, rel.digest, rel.sizeBytes)
+                } else UpdateStatus.UpToDate
+            } catch (e: Exception) {
+                updateStatus = UpdateStatus.Error(ctx.getString(R.string.update_error_generic))
+            }
+        }
+    }
+    fun downloadUpdate() {
+        val avail = (updateStatus as? UpdateStatus.Available) ?: return
+        updateStatus = UpdateStatus.Downloading(0, avail)
+        scope.launch {
+            try {
+                val file = UpdateService.download(ctx, avail) { pct -> updateStatus = UpdateStatus.Downloading(pct, avail) }
+                val err = UpdateService.verifyDownload(ctx, file, avail.digest)
+                updateStatus = if (err == null) UpdateStatus.Downloaded(file, avail)
+                else UpdateStatus.Error(ctx.getString(R.string.update_error_verify), avail)
+            } catch (e: Exception) {
+                updateStatus = UpdateStatus.Error(ctx.getString(R.string.update_error_generic), avail)
+            }
+        }
+    }
+    fun installUpdate() {
+        val dl = updateStatus as? UpdateStatus.Downloaded ?: return
+        updateStatus = UpdateStatus.Installing
+        val ok = UpdateService.install(ctx, dl.file)
+        updateStatus = if (ok) UpdateStatus.Installing else UpdateStatus.Error(ctx.getString(R.string.update_error_install), dl.available)
+    }
+    fun applyLanguage(lang: AppLanguage) {
+        prefs.appLanguage = lang; appLanguage = lang
+        if (Build.VERSION.SDK_INT >= 33) {
+            val lm = ctx.getSystemService(LocaleManager::class.java)
+            if (lm != null) {
+                lm.applicationLocales = if (lang == AppLanguage.SYSTEM) LocaleList.getEmptyLocaleList()
+                else LocaleList.forLanguageTags(lang.tag)
+            }
+        } else {
+            activity.recreate()
+        }
+    }
+    LaunchedEffect(Unit) { checkForUpdates(manual = false) }
 
     // Storage (StatFs)
     val (freeBytes, totalBytes) = remember {
@@ -411,6 +502,7 @@ fun ThorApp(activity: ComponentActivity) {
         Surface(Modifier.fillMaxSize(), color = androidx.compose.material3.MaterialTheme.colorScheme.background) {
             when (screen) {
                 Screen.ONBOARDING -> OnboardingScreen(
+                    appLanguage = appLanguage, onLanguageChange = { applyLanguage(it) },
                     hasMediaPermission = mediaGranted,
                     safTreeCount = safTrees.size,
                     hasAllFiles = allFilesGranted,
@@ -427,18 +519,14 @@ fun ThorApp(activity: ComponentActivity) {
                         mediaPermLauncher.launch(perms)
                     },
                     onPickSaf = { pickSaf() },
-                    onOpenAllFilesSettings = {
-                        activity.startActivity(
-                            Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:" + ctx.packageName))
-                        )
-                    },
+                    onOpenAllFilesSettings = { openAllFilesSettings(activity) },
                     onExampleMode = {
                         exampleMode = true; prefs.exampleMode = true
                         findings = fakeFindings(System.currentTimeMillis())
                         neverSkipped = findings.count { it.risk == Risk.NEVER }
                         selectedIds = findings.filter { it.risk == Risk.SAFE }.map { it.id }.toSet()
                         if (lastScanMs == 0L) lastScanMs = System.currentTimeMillis()
-                        lastScanScope = "Voorbeeldweergave (nepgegevens)"
+                        lastScanScopes = listOf(ScopeKind.EXAMPLE_PREVIEW); lastScanSafCount = 0
                         incomplete = false
                         screen = Screen.DASHBOARD
                     },
@@ -451,16 +539,19 @@ fun ThorApp(activity: ComponentActivity) {
 
                 Screen.DASHBOARD -> DashboardScreen(
                     freeBytes = freeBytes, totalBytes = totalBytes,
-                    lastScanMs = lastScanMs, lastScanScope = lastScanScope,
+                    lastScanMs = lastScanMs, scopes = lastScanScopes, safCount = lastScanSafCount,
                     countSafe = findings.count { it.risk == Risk.SAFE },
                     countReview = findings.count { it.risk == Risk.REVIEW },
                     neverSkipped = neverSkipped,
-                    scanning = scanning, progress = scanProgress, progressLabel = scanLabel,
+                    scanning = scanning, progress = scanProgress, progressLabelRes = scanLabelRes, progressLabelArg = scanLabelArg,
                     limitedAccess = !mediaGranted,
                     incompleteBanner = incomplete,
                     exampleMode = exampleMode, dark = dark,
+                    updateBannerVersion = if (!updateBannerDismissed && updateStatus is UpdateStatus.Available) (updateStatus as UpdateStatus.Available).version else null,
+                    onViewUpdate = { screen = Screen.SETTINGS },
+                    onDismissUpdateBanner = { updateBannerDismissed = true },
                     onScan = { doScan() },
-                    onStop = { scanJob?.cancel(); scanning = false; scanLabel = "Gestopt." },
+                    onStop = { scanJob?.cancel(); scanning = false; scanLabelRes = R.string.scan_stopped; scanLabelArg = null },
                     onResults = { screen = Screen.RESULTS },
                     onTrash = { screen = Screen.TRASH },
                     onSettings = { screen = Screen.SETTINGS },
@@ -479,7 +570,7 @@ fun ThorApp(activity: ComponentActivity) {
                         selectedCount = selectedIds.size,
                         onViewSelection = { screen = Screen.CONFIRM },
                         incomplete = incomplete,
-                        thumbnailsHint = if (!allFilesGranted) "Thumbnails: alleen met Alle bestanden-toegang zie je DCIM/.thumbnails en Pictures/.thumbnails. Zonder die toegang toont die categorie 0." else null,
+                        showThumbnailsHint = !allFilesGranted,
                         exampleMode = exampleMode, dark = dark,
                         hasUsageAccess = usageGranted,
                         otherAppCaches = remember(usageGranted, trashVersion) { otherAppCaches(ctx) },
@@ -503,7 +594,8 @@ fun ThorApp(activity: ComponentActivity) {
                     }
                     val risk = itemsAll.firstOrNull()?.risk ?: Risk.REVIEW
                     DetailScreen(
-                        categoryLabel = Categories.label(detailCategory),
+                        categoryLabel = stringResourceCompat(detailCategory),
+                        categoryId = detailCategory,
                         items = items,
                         totalInCategory = itemsAll.size,
                         selectedIds = selectedIds,
@@ -549,7 +641,7 @@ fun ThorApp(activity: ComponentActivity) {
                         } ?: emptyList()
                         if (lastBatch.isEmpty()) {
                             lastSelectedTotal = 0
-                            outcome = Outcome(skipped = listOf(null to "Geen herstelbare items in de laatste batch gevonden."))
+                            outcome = Outcome(skipped = listOf(null to LocalizedReason(R.string.outcome_no_restorable)))
                         } else {
                             restoreEntries(lastBatch)
                         }
@@ -579,6 +671,15 @@ fun ThorApp(activity: ComponentActivity) {
                 }
 
                 Screen.SETTINGS -> SettingsScreen(
+                    appLanguage = appLanguage, onLanguageChange = { applyLanguage(it) },
+                    currentVersion = currentVersion, updateStatus = updateStatus, lastCheckedMs = lastUpdateCheckMs,
+                    onCheckUpdate = { checkForUpdates(manual = true) },
+                    onDownloadUpdate = { downloadUpdate() },
+                    onInstallUpdate = { installUpdate() },
+                    canRequestInstalls = UpdateService.canRequestInstalls(ctx),
+                    onAllowInstallSettings = {
+                        activity.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + ctx.packageName)))
+                    },
                     themeLabel = themeMode.name,
                     onThemeChange = { label ->
                         runCatching { ThemeMode.valueOf(label) }.getOrNull()?.let {
@@ -617,9 +718,7 @@ fun ThorApp(activity: ComponentActivity) {
                     onOpenMediaSettings = {
                         activity.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + ctx.packageName)))
                     },
-                    onOpenAllFilesSettings = {
-                        activity.startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:" + ctx.packageName)))
-                    },
+                    onOpenAllFilesSettings = { openAllFilesSettings(activity) },
                     onOpenUsageAccessSettings = {
                         activity.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
                     },
@@ -637,20 +736,25 @@ fun ThorApp(activity: ComponentActivity) {
                         prefs.excludedNames = set
                         excludedPref = text
                     },
-                    logText = prefs.logText(),
+                    logText = prefs.logText(ctx),
                 )
             }
         }
     }
 }
 
+@Composable
+private fun stringResourceCompat(categoryId: String): String =
+    androidx.compose.ui.res.stringResource(Categories.labelRes(categoryId))
+
 private fun buildSummaries(findings: List<Finding>, neverCount: Int): List<CategorySummary> {
     val out = mutableListOf<CategorySummary>()
-    for ((id, label) in Categories.ALL) {
+    for (info in Categories.ALL) {
+        val id = info.id
         val items = findings.filter { it.categoryId == id && it.risk != Risk.NEVER }
         val risk = items.firstOrNull()?.risk ?: defaultRisk(id)
         out += CategorySummary(
-            categoryId = id, label = label,
+            categoryId = id, labelRes = info.labelRes,
             count = items.size,
             totalBytes = items.sumOf { it.sizeBytes },
             oldestMs = items.minOfOrNull { it.modifiedMs } ?: 0L,
@@ -660,7 +764,7 @@ private fun buildSummaries(findings: List<Finding>, neverCount: Int): List<Categ
     // NOOIT is een eigen pseudo-categorie op basis van de denylist-teller.
     val neverItems = findings.filter { it.risk == Risk.NEVER }
     out += CategorySummary(
-        categoryId = "__never__", label = "Nooit (denylist)",
+        categoryId = "__never__", labelRes = R.string.category_never,
         count = neverCount,
         totalBytes = neverItems.sumOf { it.sizeBytes },
         oldestMs = neverItems.minOfOrNull { it.modifiedMs } ?: 0L,

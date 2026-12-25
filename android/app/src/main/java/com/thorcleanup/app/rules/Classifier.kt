@@ -29,10 +29,8 @@ data class Thresholds(
 }
 
 sealed interface Decision {
-    /** Selecteerbare finding-categorie. */
-    data class Candidate(val categoryId: String, val risk: Risk, val reason: String) : Decision
-    /** NOOIT: nooit selecteerbaar. [reason] is de uitleg voor de teller/sheet. */
-    data class Never(val reason: String) : Decision
+    data class Candidate(val categoryId: String, val risk: Risk, val reasonRes: Int, val reasonArgs: List<Any> = emptyList()) : Decision
+    data class Never(val reasonRes: Int, val reasonArgs: List<Any> = emptyList()) : Decision
     /** Geen finding (past bij geen regel, of uitgesloten door gebruiker). */
     data object None : Decision
 }
@@ -97,9 +95,9 @@ object Classifier {
         thresholds: Thresholds = Thresholds(),
         excludedNames: Set<String> = emptySet(),
     ): Decision {
-        if (isPending) return Decision.Never("Download nog bezig (IS_PENDING) — nooit aanraken.")
-        if (isNeverPath(relativePath)) return Decision.Never("Staat in Android/data of Android/obb — appsgegevens, nooit aanraken.")
-        if (isNeverName(name)) return Decision.Never("Bestandstype uit de denylist (database, sleutel of browserprivé) — nooit aanraken.")
+        if (isPending) return Decision.Never(com.thorcleanup.app.R.string.reason_pending)
+        if (isNeverPath(relativePath)) return Decision.Never(com.thorcleanup.app.R.string.reason_android_data)
+        if (isNeverName(name)) return Decision.Never(com.thorcleanup.app.R.string.reason_denylist_type)
         if (excludedNames.any { it.equals(name, ignoreCase = true) || relativePath.split('/').any { s -> s.equals(it, ignoreCase = true) } }) {
             return Decision.None // door gebruiker uitgesloten
         }
@@ -108,7 +106,7 @@ object Classifier {
 
         // Expliciete junk-regels: geen leeftijdseis (zoals thumbnails in de spec).
         if (crossOsJunk(name)) {
-            return Decision.Candidate(Categories.JUNK_CROSS_OS, Risk.SAFE, "Rommel van een ander besturingssysteem (${name}); veilig te verwijderen.")
+            return Decision.Candidate(Categories.JUNK_CROSS_OS, Risk.SAFE, com.thorcleanup.app.R.string.reason_cross_os, listOf(name))
         }
 
         // rotated logs: alleen gearchiveerde logs, nooit een lopend .log-bestand.
@@ -116,32 +114,32 @@ object Classifier {
             val need = thresholds.effectiveAgeDays(thresholds.minAgeRotatedDays)
             return if (age >= need) Decision.Candidate(
                 Categories.ROTATED_LOGS, Risk.SAFE,
-                "Geroteerd logbestand ouder dan $need dagen; het originele log blijft intact."
-            ) else Decision.Never("Geroteerd log jonger dan $need dagen — te nieuw om mee te nemen.")
+                com.thorcleanup.app.R.string.reason_rotated_log, listOf(need)
+            ) else Decision.Never(com.thorcleanup.app.R.string.reason_rotated_too_new, listOf(need))
         }
 
         if (partialDownload(name)) {
             val need = thresholds.effectiveAgeDays(thresholds.minAgePartialDays)
             return if (age >= need) Decision.Candidate(
                 Categories.PARTIAL_DOWNLOADS, Risk.REVIEW,
-                "Onvolledige download van meer dan $need dagen oud. Controleer eerst of je het bestand nog nodig hebt."
-            ) else Decision.Never("Onvolledige download jonger dan $need dagen — mogelijk nog in gebruik.")
+                com.thorcleanup.app.R.string.reason_partial, listOf(need)
+            ) else Decision.Never(com.thorcleanup.app.R.string.reason_partial_too_new, listOf(need))
         }
 
         if (editorJunk(name)) {
             val need = thresholds.effectiveAgeDays(thresholds.minAgeEditorDays)
             return if (age >= need) Decision.Candidate(
                 Categories.JUNK_EDITOR, Risk.REVIEW,
-                "Editor-rommel ouder dan $need dagen. Dit kan je laatste goede kopie zijn — controleer het eerst."
-            ) else Decision.Never("Editor-bestand jonger dan $need dagen — te nieuw.")
+                com.thorcleanup.app.R.string.reason_editor, listOf(need)
+            ) else Decision.Never(com.thorcleanup.app.R.string.reason_editor_too_new, listOf(need))
         }
 
         val nameLower = name.lowercase()
         if (nameLower == "desktop.ini") {
             return if (age >= 7) Decision.Candidate(
                 Categories.DESKTOP_INI, Risk.REVIEW,
-                "Windows-desktop.ini; hoort niet op een telefoon thuis, maar controleer de map eerst."
-            ) else Decision.Never("Jonger dan 7 dagen — te nieuw om mee te nemen.")
+                com.thorcleanup.app.R.string.reason_desktop_ini
+            ) else Decision.Never(com.thorcleanup.app.R.string.reason_too_young_7)
         }
 
         val isApk = mimeType == "application/vnd.android.package-archive" || nameLower.endsWith(".apk")
@@ -149,20 +147,20 @@ object Classifier {
             val need = thresholds.effectiveAgeDays(thresholds.minAgeApkDays)
             return if (age >= need) Decision.Candidate(
                 Categories.OLD_APKS, Risk.REVIEW,
-                "APK-installer ouder dan $need dagen in Downloads. Bewaar alleen wat je echt nog wilt installeren."
-            ) else Decision.Never("APK jonger dan $need dagen — te nieuw om mee te nemen.")
+                com.thorcleanup.app.R.string.reason_apk, listOf(need)
+            ) else Decision.Never(com.thorcleanup.app.R.string.reason_apk_too_new, listOf(need))
         }
 
         if (sizeBytes >= thresholds.effectiveLargeSizeBytes()) {
             val need = thresholds.effectiveAgeDays(thresholds.minAgeLargeDays)
             return if (age >= need) Decision.Candidate(
                 Categories.LARGE_OLD, Risk.REVIEW,
-                "Groter dan ${thresholds.effectiveLargeSizeBytes() / (1024 * 1024)} MB én ouder dan $need dagen."
-            ) else Decision.Never("Groot maar jonger dan $need dagen — te nieuw om mee te nemen.")
+                com.thorcleanup.app.R.string.reason_large, listOf((thresholds.effectiveLargeSizeBytes() / (1024 * 1024)).toInt(), need)
+            ) else Decision.Never(com.thorcleanup.app.R.string.reason_large_too_new, listOf(need))
         }
 
         // Algemene NEVER-regel: jonger dan 7 dagen nooit (behalve junk hierboven).
-        if (age < 7) return Decision.Never("Jonger dan 7 dagen — ThorCleanUp neemt het niet mee.")
+        if (age < 7) return Decision.Never(com.thorcleanup.app.R.string.reason_too_young_7_general)
         return Decision.None
     }
 
@@ -178,7 +176,7 @@ object Classifier {
         thresholds: Thresholds = Thresholds(),
         excludedNames: Set<String> = emptySet(),
     ): Decision {
-        if (isNeverName(name)) return Decision.Never("Bestandstype uit de denylist (database, sleutel of browserprivé) — nooit aanraken.")
+        if (isNeverName(name)) return Decision.Never(com.thorcleanup.app.R.string.reason_denylist_type)
         if (excludedNames.any { it.equals(name, ignoreCase = true) }) return Decision.None
         val age = ageDays(modifiedMs, nowMs)
 
@@ -186,41 +184,41 @@ object Classifier {
             if (isDevArtifactDir(name)) {
                 return Decision.Candidate(
                     Categories.DEV_ARTIFACTS, Risk.REVIEW,
-                    "Ontwikkelmap ($name). ThorCleanUp telt en rapporteert alleen; verwijderen gebeurt hier niet."
+                    com.thorcleanup.app.R.string.reason_dev_dir, listOf(name)
                 )
             }
             if (isEmptyDir && !isTreeRoot) {
                 val need = thresholds.effectiveAgeDays(thresholds.minAgeEmptyDays)
                 return if (age >= need) Decision.Candidate(
                     Categories.EMPTY_DIRS, Risk.REVIEW,
-                    "Lege map ouder dan $need dagen (de gekozen map zelf wordt nooit meegenomen)."
-                ) else Decision.Never("Lege map jonger dan $need dagen — te nieuw.")
+                    com.thorcleanup.app.R.string.reason_empty_dir, listOf(need)
+                ) else Decision.Never(com.thorcleanup.app.R.string.reason_empty_too_new, listOf(need))
             }
             return Decision.None
         }
 
         if (crossOsJunk(name)) {
-            return Decision.Candidate(Categories.JUNK_CROSS_OS, Risk.SAFE, "Rommel van een ander besturingssysteem (${name}); veilig te verwijderen.")
+            return Decision.Candidate(Categories.JUNK_CROSS_OS, Risk.SAFE, com.thorcleanup.app.R.string.reason_cross_os, listOf(name))
         }
         if (rotatedLog(name)) {
             val need = thresholds.effectiveAgeDays(thresholds.minAgeRotatedDays)
             return if (age >= need) Decision.Candidate(
                 Categories.ROTATED_LOGS, Risk.SAFE,
-                "Geroteerd logbestand ouder dan $need dagen; een lopend .log-bestand wordt nooit meegenomen."
-            ) else Decision.Never("Geroteerd log jonger dan $need dagen — te nieuw om mee te nemen.")
+                com.thorcleanup.app.R.string.reason_rotated_log_saf, listOf(need)
+            ) else Decision.Never(com.thorcleanup.app.R.string.reason_rotated_too_new, listOf(need))
         }
         if (editorJunk(name)) {
             val need = thresholds.effectiveAgeDays(thresholds.minAgeEditorDays)
             return if (age >= need) Decision.Candidate(
                 Categories.JUNK_EDITOR, Risk.REVIEW,
-                "Editor-rommel ouder dan $need dagen. Dit kan je laatste goede kopie zijn — controleer het eerst."
-            ) else Decision.Never("Editor-bestand jonger dan $need dagen — te nieuw.")
+                com.thorcleanup.app.R.string.reason_editor, listOf(need)
+            ) else Decision.Never(com.thorcleanup.app.R.string.reason_editor_too_new, listOf(need))
         }
         if (name.equals("desktop.ini", ignoreCase = true)) {
             return if (age >= 7) Decision.Candidate(
                 Categories.DESKTOP_INI, Risk.REVIEW,
-                "Windows-desktop.ini; hoort niet op een telefoon thuis, maar controleer de map eerst."
-            ) else Decision.Never("Jonger dan 7 dagen — te nieuw om mee te nemen.")
+                com.thorcleanup.app.R.string.reason_desktop_ini
+            ) else Decision.Never(com.thorcleanup.app.R.string.reason_too_young_7)
         }
         return Decision.None
     }

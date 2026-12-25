@@ -1,7 +1,7 @@
 # ThorCleanUp voor Android
 
 Kotlin + Jetpack Compose (Material3), single-activity, package
-`com.thorcleanup.app`, minSdk 31, compile/targetSdk 35. Geen INTERNET-permissie,
+`com.thorcleanup.app`, minSdk 31, compile/targetSdk 35. INTERNET alleen voor OTA-updates vanaf GitHub (geen analytics),
 geen root/Shizuku/Accessibility, geen `QUERY_ALL_PACKAGES` of
 `REQUEST_DELETE_PACKAGES`.
 
@@ -53,6 +53,56 @@ handtekening; wissel je van sleutel, verwijder dan eerst de oude app.
 - `Android/data`, `Android/obb`, databases, sleutels en browserprivé zijn
   NOOIT: geteld als overgeslagen, nooit selecteerbaar (denylist wint altijd,
   ook in de actielaag).
+
+
+## Talen / Languages / Sprachen
+
+- **Nederlands:** volledig Nederlands via Instellingen → Taal of de
+  systeemtaal; alle teksten, redenen, datums en leeftijden gelokaliseerd.
+- **English:** fully English via Settings → Language or the system
+  language; all texts, reasons, dates and ages localized.
+- **Deutsch:** vollständig Deutsch über Einstellungen → Sprache oder die
+  Systemsprache; alle Texte, Gründe, Daten und Alter lokalisiert.
+  (EN = default `values/`, plus `values-nl/` en `values-de/`; 291 strings
+  + 10 plurals per taal, sleutelsets identiek.)
+
+## v1.2.0 changelog
+
+- Nieuwe prachtige UI: gradient-hero met opslagring op het Overzicht,
+  vectoriconen i.p.v. emoji, ScreenHeader overal, wrap-proof rijen.
+- Volledige i18n NL/EN/DE (zie hierboven).
+- OTA-updates vanuit Instellingen → Updates (zie hieronder).
+- Fix: "Alle bestanden" was niet te kiezen omdat de declaratie
+  `MANAGE_EXTERNAL_STORAGE` in het manifest ontbrak. Nu gedeclareerd;
+  de knop gebruikt een intent-keten (app-pagina → algemene pagina →
+  app-details, nooit crash) en de onboarding-kaart heeft een hulpkaart
+  "Lukt het niet?" met twee routes. Een sideload-APK mag dit declareren
+  (Play-review geldt hier niet). Ook mét deze toegang blijven
+  `Android/data`, `Android/obb` en privébestanden/caches van andere apps
+  onzichtbaar — Android blokkeert dat bewust.
+
+## OTA-updates
+
+- Internet (`INTERNET`) wordt **alleen** gebruikt voor de updatecheck en
+  APK-download vanaf GitHub Releases van `Tufein/ThorCleanUp`. Er wordt
+  niets anders verstuurd; geen analytics/tracking.
+- Check: `GET https://api.github.com/repos/Tufein/ThorCleanUp/releases/latest`
+  (User-Agent `ThorCleanUp-Android`), parse `tag_name`/`body`/`assets`
+  (asset `ThorCleanUp.apk`, optioneel `digest`/`size`). Automatisch max.
+  1× per 24 uur bij app-start; handmatig in Instellingen → Updates.
+- Download naar `cacheDir/updates/`, daarna verificatie vóór install:
+  pakketnaam via `getPackageArchiveInfo` == eigen applicationId, nieuwere
+  versie (pure `vergelijkVersies`-logica, unit-getest) en — indien de API
+  een SHA-256-digest geeft — digest-match. Anders wordt het bestand niet
+  aangeboden.
+- Installatie: primair PackageInstaller Session API (FULL_INSTALL, commit
+  met PendingIntent naar `InstallResultReceiver`); fallback
+  `ACTION_VIEW` via FileProvider (`<applicationId>.fileprovider`, alleen
+  `cache-path updates/`). Zonder installatietoestemming wijst de knop
+  "Toestaan via Instellingen" naar `ACTION_MANAGE_UNKNOWN_APP_SOURCES`.
+- Updates overschrijven alleen bij dezelfde handtekening: deze APK's zijn
+  debug-gesigneerd (`~/.android/debug.keystore`); update dus vanaf dezelfde
+  sleutel of verwijder eerst de oude app. Handmatig sideloaden blijft werken.
 
 ## Bouwen
 

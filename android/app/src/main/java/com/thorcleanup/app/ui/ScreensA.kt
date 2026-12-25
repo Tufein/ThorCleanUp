@@ -1,26 +1,44 @@
 package com.thorcleanup.app.ui
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -36,93 +54,31 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.thorcleanup.app.Categories
 import com.thorcleanup.app.Finding
+import com.thorcleanup.app.R
 import com.thorcleanup.app.Risk
-import com.thorcleanup.app.ageDays
-import com.thorcleanup.app.formatAgeNl
+import com.thorcleanup.app.ScopeKind
+import com.thorcleanup.app.SourceType
+import com.thorcleanup.app.data.AppLanguage
 import com.thorcleanup.app.formatBytes
-import com.thorcleanup.app.formatDateNl
-
-const val HONEST_SCOPE = "ThorCleanUp ziet alleen de mediabibliotheek en de mappen die jij kiest. De caches en privébestanden van andere apps kan geen enkele gewone app lezen of wissen — Android blokkeert dat bewust."
-const val HONEST_CACHE_SUGGESTION = "Deze cache kan ThorCleanUp niet zelf legen. Wis hem via Instellingen → Apps → [app] → Opslag → Cache wissen."
-const val HONEST_ALL_FILES = "Ook met 'Alle bestanden' blijven de privébestanden en caches van andere apps onzichtbaar. ThorCleanUp scant ze nooit."
-const val HONEST_TRASH = "Verplaatst naar de prullenbak is niet gewist. Items blijven ±30 dagen herstelbaar; daarna wist Android ze automatisch."
-const val HONEST_TRASH_LOG = "Alleen items die ThorCleanUp zelf verplaatste, zie je hier. Items in de prullenbak van de app Bestanden herstel je daar."
-const val HONEST_INCOMPLETE = "Niet alles kon worden gelezen. Resultaten kunnen onvolledig zijn."
-const val EXAMPLE_CHIP = "Voorbeeldweergavemodus — dit zijn nepvoorbeelden. Er wordt niets op je telefoon aangeraakt."
-
-@Composable
-fun RiskBadge(risk: Risk, dark: Boolean) {
-    val (icon, label) = when (risk) {
-        Risk.SAFE -> "✓" to "VEILIG"
-        Risk.REVIEW -> "⚠" to "REVIEW"
-        Risk.NEVER -> "⛔" to "NOOIT"
-    }
-    Surface(
-        color = BadgeColors.container(risk.name, dark),
-        shape = MaterialTheme.shapes.small,
-    ) {
-        Text(
-            "$icon $label",
-            color = BadgeColors.text(risk.name, dark),
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-        )
-    }
-}
-
-@Composable
-fun ExampleChip() {
-    Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Text(
-            "🧪 $EXAMPLE_CHIP",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onPrimaryContainer,
-            modifier = Modifier.padding(12.dp),
-        )
-    }
-}
-
-@Composable
-fun HonestText(text: String) {
-    Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Text(text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(12.dp))
-    }
-}
-
-fun typeIcon(f: Finding): String = when {
-    f.categoryId == Categories.OWN_CACHE -> "🗑"
-    f.categoryId == Categories.THUMBNAILS -> "🖼"
-    f.categoryId == Categories.DUPLICATES -> "⧉"
-    f.categoryId == Categories.LARGE_OLD -> "🎬"
-    f.categoryId == Categories.OLD_APKS -> "📦"
-    f.categoryId == Categories.EMPTY_DIRS || f.categoryId == Categories.DEV_ARTIFACTS -> "📁"
-    f.name.lowercase().endsWith(".log.1") || f.name.lowercase().endsWith(".log.gz") ||
-        f.name.lowercase().contains(".log.") -> "📜"
-    f.name.lowercase().let { it.endsWith(".jpg") || it.endsWith(".png") || it.endsWith(".webp") } -> "🖼"
-    f.name.lowercase().let { it.endsWith(".mp4") || it.endsWith(".mkv") || it.endsWith(".3gp") } -> "🎬"
-    f.name.lowercase().let { it.endsWith(".mp3") || it.endsWith(".m4a") || it.endsWith(".aac") } -> "🎵"
-    else -> "📄"
-}
+import com.thorcleanup.app.formatDate
+import com.thorcleanup.app.formatGbDecimal
+import com.thorcleanup.app.scanner.ScanResult
 
 // ---------------------------------------------------------------- Onboarding
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun OnboardingScreen(
     hasMediaPermission: Boolean,
     safTreeCount: Int,
     hasAllFiles: Boolean,
+    appLanguage: AppLanguage,
+    onLanguageChange: (AppLanguage) -> Unit,
     onRequestMedia: () -> Unit,
     onPickSaf: () -> Unit,
     onOpenAllFilesSettings: () -> Unit,
@@ -130,84 +86,107 @@ fun OnboardingScreen(
     onDone: () -> Unit,
 ) {
     var step by remember { mutableStateOf(0) }
+    val reduce = rememberReduceMotion()
     Column(
-        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(ThorSpacing.lg),
+        verticalArrangement = Arrangement.spacedBy(ThorSpacing.md),
     ) {
-        Text("ThorCleanUp", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
-        Text("Stap ${step + 1} van 3", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        when (step) {
-            0 -> {
-                Text("Welkom bij ThorCleanUp", style = MaterialTheme.typography.headlineSmall)
-                Text(
-                    "ThorCleanUp zoekt veilige rommel op je telefoon en verplaatst alleen wat jij bevestigt naar de Android-prullenbak. Niets wordt stilletjes gewist."
-                )
-                Text("Zo zijn de meldingen opgebouwd:", fontWeight = FontWeight.Bold)
-                RiskBadgeRow("VEILIG", Risk.SAFE)
-                Text("Veilig: rommel van een ander systeem, geroteerde logs en je eigen cache. Toch pas na jouw bevestiging.")
-                RiskBadgeRow("REVIEW — eerst zelf kijken", Risk.REVIEW)
-                Text("Review: kan je laatste goede kopie zijn (editor-rommel, duplicaten, grote oude bestanden). Nooit automatisch aangevinkt.")
-                RiskBadgeRow("NOOIT — denylist", Risk.NEVER)
-                Text("Nooit: databases, sleutels, browserprivé en appgegevens. Worden geteld maar nooit selecteerbaar.")
-                HonestText(HONEST_TRASH)
-                Button(onClick = onExampleMode, modifier = Modifier.fillMaxWidth().height(52.dp)) {
-                    Text("Alleen voorbeeldweergavemodus")
-                }
-                Text("De voorbeeldmodus gebruikt nepgegevens. Er wordt niets op je telefoon aangeraakt en er is geen permissie nodig.", style = MaterialTheme.typography.bodySmall)
-                OutlinedButton(onClick = { step = 1 }, modifier = Modifier.fillMaxWidth()) { Text("Verder") }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(ThorSpacing.md)) {
+            Box(Modifier.size(56.dp).clip(MaterialTheme.shapes.large).background(AccentYellow), contentAlignment = Alignment.Center) {
+                Icon(androidx.compose.ui.res.painterResource(R.drawable.ic_hammer), contentDescription = null, tint = OnAccent, modifier = Modifier.size(32.dp))
             }
-            1 -> {
-                Text("Toegang, stap voor stap", style = MaterialTheme.typography.headlineSmall)
-                Text("Elke toegang is apart en optioneel. Je kunt later in Instellingen alles aanpassen.")
-
-                Card(modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Mediatoegang", fontWeight = FontWeight.Bold)
-                        Text("ThorCleanUp leest de mediabibliotheek (foto's, video, audio en Downloads) om veilig rommel te vinden — alleen metadata en, voor duplicaten, de inhoud om een SHA-256-hash te berekenen.")
-                        Text("Wat het níét kan: app-caches of privébestanden van andere apps lezen of wissen. Android blokkeert dat bewust.")
-                        Text(if (hasMediaPermission) "Status: verleend ✓" else "Status: niet verleend", style = MaterialTheme.typography.bodyMedium)
-                        if (!hasMediaPermission) {
-                            Button(onClick = onRequestMedia, modifier = Modifier.fillMaxWidth()) { Text("Mediatoegang vragen") }
+            Column {
+                Text("ThorCleanUp", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
+                Text(stringResourceStep(step), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        // step pills
+        Row(horizontalArrangement = Arrangement.spacedBy(ThorSpacing.sm)) {
+            for (i in 0..2) {
+                Box(
+                    Modifier.heightIn(min = 8.dp).weight(if (i == step) 2f else 1f)
+                        .clip(MaterialTheme.shapes.small)
+                        .background(if (i == step) AccentYellow else MaterialTheme.colorScheme.surfaceVariant)
+                ) { Spacer(Modifier.size(8.dp)) }
+            }
+        }
+        LanguageChipsRow(appLanguage, onLanguageChange)
+        AnimatedContent(
+            targetState = step,
+            transitionSpec = {
+                if (reduce) fadeIn() togetherWith fadeOut()
+                else (slideInHorizontally { it / 4 } + fadeIn()) togetherWith (slideOutHorizontally { -it / 4 } + fadeOut())
+            },
+            label = "onboarding-step",
+        ) { s ->
+            Column(verticalArrangement = Arrangement.spacedBy(ThorSpacing.md)) {
+                when (s) {
+                    0 -> {
+                        Text(string(R.string.onboarding_title), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                        Text(string(R.string.onboarding_intro))
+                        Text(string(R.string.onboarding_how_labels), fontWeight = FontWeight.Bold)
+                        RiskInfoRow(Risk.SAFE, string(R.string.onboarding_safe_text))
+                        RiskInfoRow(Risk.REVIEW, string(R.string.onboarding_review_text), labelOverride = string(R.string.onboarding_review_label))
+                        RiskInfoRow(Risk.NEVER, string(R.string.onboarding_never_text), labelOverride = string(R.string.onboarding_never_label))
+                        HonestTextRes(R.string.honest_trash)
+                        Button(onClick = onExampleMode, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(string(R.string.onboarding_example_only)) }
+                        Text(string(R.string.onboarding_example_note), style = MaterialTheme.typography.bodySmall)
+                        OutlinedButton(onClick = { step = 1 }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text(string(R.string.common_continue)) }
+                    }
+                    1 -> {
+                        Text(string(R.string.onboarding_access_title), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                        Text(string(R.string.onboarding_access_intro))
+                        Card(shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(ThorSpacing.md), verticalArrangement = Arrangement.spacedBy(ThorSpacing.sm)) {
+                                Text(string(R.string.onboarding_media_title), fontWeight = FontWeight.Bold)
+                                Text(string(R.string.onboarding_media_text))
+                                Text(string(R.string.onboarding_media_cannot))
+                                Text(string(if (hasMediaPermission) R.string.onboarding_status_granted else R.string.onboarding_status_not_granted))
+                                if (!hasMediaPermission) Button(onClick = onRequestMedia, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text(string(R.string.onboarding_request_media)) }
+                            }
+                        }
+                        Card(shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(ThorSpacing.md), verticalArrangement = Arrangement.spacedBy(ThorSpacing.sm)) {
+                                Text(string(R.string.onboarding_saf_title), fontWeight = FontWeight.Bold)
+                                Text(string(R.string.onboarding_saf_text))
+                                Text(plural(R.plurals.chosen_folders, safTreeCount, safTreeCount))
+                                OutlinedButton(onClick = onPickSaf, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text(string(R.string.onboarding_choose_folder)) }
+                            }
+                        }
+                        Card(shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(ThorSpacing.md), verticalArrangement = Arrangement.spacedBy(ThorSpacing.sm)) {
+                                Text(string(R.string.onboarding_allfiles_title), fontWeight = FontWeight.Bold)
+                                Text(string(R.string.onboarding_allfiles_text))
+                                HonestTextRes(R.string.honest_all_files)
+                                Text(string(if (hasAllFiles) R.string.onboarding_status_granted else R.string.onboarding_status_not_granted))
+                                Text(string(if (hasAllFiles) R.string.allfiles_granted_note else R.string.allfiles_not_granted_note), style = MaterialTheme.typography.bodySmall)
+                                OutlinedButton(onClick = onOpenAllFilesSettings, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text(string(R.string.onboarding_allfiles_open)) }
+                                var showAllFilesHelp by remember { mutableStateOf(false) }
+                                OutlinedButton(onClick = { showAllFilesHelp = !showAllFilesHelp }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text(string(R.string.allfiles_help_title)) }
+                                AnimatedVisibility(visible = showAllFilesHelp) {
+                                    Card(shape = MaterialTheme.shapes.medium, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant), modifier = Modifier.fillMaxWidth()) {
+                                        Column(Modifier.padding(ThorSpacing.md), verticalArrangement = Arrangement.spacedBy(ThorSpacing.sm)) {
+                                            Text(string(R.string.allfiles_help_route_a))
+                                            Text(string(R.string.allfiles_help_route_b))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        HonestTextRes(R.string.honest_scope)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ThorSpacing.sm)) {
+                            OutlinedButton(onClick = { step = 0 }, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) { Text(string(R.string.common_back)) }
+                            Button(onClick = { step = 2 }, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) { Text(string(R.string.common_continue)) }
                         }
                     }
-                }
-
-                Card(modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Zelfgekozen mappen (SAF)", fontWeight = FontWeight.Bold)
-                        Text("Kies zelf mappen, bijvoorbeeld Downloads op een SD-kaart. ThorCleanUp vraagt met het systeempickerveld om precies die map en rapporteert daar alleen (v1 verwijdert daar niets).")
-                        Text("Gekozen mappen: $safTreeCount")
-                        OutlinedButton(onClick = onPickSaf, modifier = Modifier.fillMaxWidth()) { Text("Map kiezen…") }
+                    else -> {
+                        Text(string(R.string.onboarding_ready_title), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                        Text(string(R.string.onboarding_ready_text))
+                        HonestTextRes(R.string.honest_scope)
+                        HonestTextRes(R.string.honest_trash)
+                        Button(onClick = onDone, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(string(R.string.onboarding_to_overview)) }
+                        OutlinedButton(onClick = onExampleMode, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text(string(R.string.onboarding_example_only)) }
                     }
-                }
-
-                Card(modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Geavanceerd: Alle bestanden (standaard UIT)", fontWeight = FontWeight.Bold)
-                        Text("Hiermee kan ThorCleanUp alleen .thumbnails in DCIM en Afbeeldingen en de bovenkant van DCIM/Afbeeldingen/Downloads via gewone bestanden bekijken. Standaard uit; beide miniatuurmappen tonen anders 0 met uitleg.")
-                        Text(HONEST_ALL_FILES)
-                        Text(if (hasAllFiles) "Status: verleend ✓" else "Status: niet verleend", style = MaterialTheme.typography.bodyMedium)
-                        OutlinedButton(onClick = onOpenAllFilesSettings, modifier = Modifier.fillMaxWidth()) {
-                            Text("Naar systeeminstelling Alle bestanden")
-                        }
-                    }
-                }
-                HonestText(HONEST_SCOPE)
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    OutlinedButton(onClick = { step = 0 }) { Text("Terug") }
-                    Button(onClick = { step = 2 }) { Text("Verder") }
-                }
-            }
-            else -> {
-                Text("Klaar om te starten", style = MaterialTheme.typography.headlineSmall)
-                Text("Je kunt direct scannen in beperkte modus. Zonder mediatoegang ziet ThorCleanUp alleen je eigen cache (en eventueel thumbnails met Alle bestanden); resultaten zijn dan beperkt en dat meldt de app eerlijk op het Overzicht.")
-                HonestText(HONEST_SCOPE)
-                HonestText(HONEST_TRASH)
-                Button(onClick = onDone, modifier = Modifier.fillMaxWidth().height(52.dp)) {
-                    Text("Naar het Overzicht")
-                }
-                OutlinedButton(onClick = onExampleMode, modifier = Modifier.fillMaxWidth()) {
-                    Text("Alleen voorbeeldweergavemodus")
                 }
             }
         }
@@ -215,270 +194,334 @@ fun OnboardingScreen(
 }
 
 @Composable
-private fun RiskBadgeRow(label: String, risk: Risk) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        RiskBadge(risk, dark = !androidx.compose.foundation.isSystemInDarkTheme())
-        Text(label, fontWeight = FontWeight.SemiBold)
+private fun RiskInfoRow(risk: Risk, text: String, labelOverride: String? = null) {
+    Column(verticalArrangement = Arrangement.spacedBy(ThorSpacing.xs)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(ThorSpacing.sm)) {
+            RiskBadge(risk, dark = MaterialTheme.colorScheme.background.luminanceDark())
+            if (labelOverride != null) Text(labelOverride, fontWeight = FontWeight.SemiBold)
+        }
+        Text(text)
     }
 }
+private fun androidx.compose.ui.graphics.Color.luminanceDark(): Boolean {
+    val lum = 0.299f * red + 0.587f * green + 0.114f * blue
+    return lum < 0.5f
+}
+@Composable private fun string(res: Int) = androidx.compose.ui.res.stringResource(res)
+@Composable private fun string(res: Int, vararg args: Any) = androidx.compose.ui.res.stringResource(res, *args)
+@Composable private fun plural(res: Int, count: Int, vararg args: Any) = androidx.compose.ui.res.pluralStringResource(res, count, *args)
+@Composable private fun stringResourceStep(step: Int) = androidx.compose.ui.res.stringResource(R.string.onboarding_step_of, step + 1)
 
 // ---------------------------------------------------------------- Dashboard
 
 @Composable
 fun DashboardScreen(
     freeBytes: Long, totalBytes: Long,
-    lastScanMs: Long, lastScanScope: String,
+    lastScanMs: Long, scopes: List<ScopeKind>, safCount: Int,
     countSafe: Int, countReview: Int, neverSkipped: Int,
-    scanning: Boolean, progress: Float, progressLabel: String,
+    scanning: Boolean, progress: Float, progressLabelRes: Int, progressLabelArg: String?,
     limitedAccess: Boolean, incompleteBanner: Boolean,
     exampleMode: Boolean, dark: Boolean,
+    updateBannerVersion: String?, onViewUpdate: () -> Unit, onDismissUpdateBanner: () -> Unit,
     onScan: () -> Unit, onStop: () -> Unit,
     onResults: () -> Unit, onTrash: () -> Unit, onSettings: () -> Unit,
 ) {
+    val locale = activeLocale()
+    val reduce = rememberReduceMotion()
     Column(
-        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(ThorSpacing.lg),
+        verticalArrangement = Arrangement.spacedBy(ThorSpacing.md),
     ) {
-        Text("Overzicht", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+        Text(string(R.string.dashboard_title), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
         if (exampleMode) ExampleChip()
-        if (limitedAccess && !exampleMode) {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                // errorContainer bestaat in M3; tekstuele waarschuwing over beperkte toegang.
-                Text(
-                    "Beperkte toegang: ThorCleanUp kan nu geen of niet alle media lezen. Resultaten kunnen onvolledig zijn. Geef toegang via Instellingen om volledig te scannen.",
-                    modifier = Modifier.padding(12.dp),
-                    color = MaterialTheme.colorScheme.onErrorContainer,
-                )
+        if (updateBannerVersion != null) {
+            Card(shape = MaterialTheme.shapes.large, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer), modifier = Modifier.fillMaxWidth()) {
+                Row(Modifier.padding(ThorSpacing.md), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(ThorSpacing.sm)) {
+                    Text(string(R.string.update_banner, updateBannerVersion), modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                    OutlinedButton(onClick = onDismissUpdateBanner) { Text(string(R.string.update_dismiss)) }
+                    Button(onClick = onViewUpdate) { Text(string(R.string.update_view)) }
+                }
             }
         }
-        if (incompleteBanner) HonestText(HONEST_INCOMPLETE)
+        if (limitedAccess && !exampleMode) {
+            Card(shape = MaterialTheme.shapes.large, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer), modifier = Modifier.fillMaxWidth()) {
+                Text(string(R.string.dashboard_limited), modifier = Modifier.padding(ThorSpacing.md), color = MaterialTheme.colorScheme.onErrorContainer)
+            }
+        }
+        if (incompleteBanner) HonestTextRes(R.string.honest_incomplete)
 
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("Opslag", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
-                Text("Vrij: ${com.thorcleanup.app.formatGbDecimal(freeBytes)} van ${com.thorcleanup.app.formatGbDecimal(totalBytes)}")
-                if (totalBytes > 0) {
-                    val used = ((totalBytes - freeBytes).toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
-                    LinearProgressIndicator(progress = { used }, modifier = Modifier.fillMaxWidth())
+        // Hero storage card
+        Box(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large).background(heroGradient(dark))) {
+            Column(Modifier.padding(ThorSpacing.xl), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(string(R.string.dashboard_storage), style = MaterialTheme.typography.titleMedium, color = HeroOnMuted)
+                val usedPct = if (totalBytes > 0) ((totalBytes - freeBytes) * 100 / totalBytes).toInt().coerceIn(0, 100) else 0
+                StorageRing(
+                    usedFraction = if (totalBytes > 0) (totalBytes - freeBytes).toFloat() / totalBytes.toFloat() else 0f,
+                    dark = dark, scanning = scanning, reduceMotion = reduce,
+                    percentText = "$usedPct%",
+                    semanticsText = string(R.string.dashboard_storage_semantics, usedPct),
+                )
+                Text(string(R.string.dashboard_free_of, formatGbDecimal(freeBytes, locale), formatGbDecimal(totalBytes, locale)), color = HeroOn, style = MaterialTheme.typography.titleMedium)
+                if (scanning) {
+                    Spacer(Modifier.size(ThorSpacing.sm))
+                    val label = if (progressLabelArg != null && progressLabelRes != 0) string(progressLabelRes, progressLabelArg)
+                    else if (progressLabelRes != 0) string(progressLabelRes) else ""
+                    Text(label, color = HeroOnMuted, style = MaterialTheme.typography.bodyMedium)
+                    LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth(), color = AccentYellow, trackColor = ringTrackColor(dark))
+                    Spacer(Modifier.size(ThorSpacing.sm))
+                    OutlinedButton(onClick = onStop, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(string(R.string.common_stop)) }
                 }
             }
         }
 
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("Laatste scan", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
-                if (lastScanMs > 0) {
-                    val df = java.text.SimpleDateFormat("d MMM yyyy HH:mm", java.util.Locale("nl", "NL"))
-                    Text("Tijd: ${df.format(java.util.Date(lastScanMs))}")
-                    Text("Scope: ${lastScanScope.ifBlank { "mediabibliotheek en eigen cache" }}")
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        RiskBadge(Risk.SAFE, dark); Text("$countSafe")
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        RiskBadge(Risk.REVIEW, dark); Text("$countReview")
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        RiskBadge(Risk.NEVER, dark); Text("$neverSkipped overgeslagen")
+        Card(shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(ThorSpacing.md), verticalArrangement = Arrangement.spacedBy(ThorSpacing.sm)) {
+                Text(string(R.string.dashboard_last_scan), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                if (lastScanMs > 0 || scopes.isNotEmpty()) {
+                    if (lastScanMs > 0) Text(string(R.string.dashboard_time, formatDate(lastScanMs, locale)))
+                    var scopeText = ""
+                    for (i in scopes.indices) { if (i > 0) scopeText += ", "; scopeText += scopeLabel(scopes[i], safCount) }
+                    if (scopeText.isNotBlank()) Text(string(R.string.dashboard_scope, scopeText))
+                    BadgeCountRow(Risk.SAFE, countSafe, dark)
+                    BadgeCountRow(Risk.REVIEW, countReview, dark)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(ThorSpacing.sm)) {
+                        RiskBadge(Risk.NEVER, dark)
+                        Text(plural(R.plurals.never_skipped_denylist, neverSkipped, neverSkipped).substringBefore("."))
                     }
                 } else {
-                    Text("Nog geen scan gedaan in deze versie van de app.")
+                    Text(string(R.string.dashboard_no_scan))
                 }
             }
         }
 
-        if (scanning) {
-            LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
-            Text(progressLabel, style = MaterialTheme.typography.bodyMedium)
-            OutlinedButton(onClick = onStop, modifier = Modifier.fillMaxWidth()) { Text("Stoppen") }
-        } else {
-            Button(onClick = onScan, modifier = Modifier.fillMaxWidth().height(64.dp)) {
-                Text(if (exampleMode) "Simuleer scan (nepdata)" else "Scannen", style = MaterialTheme.typography.titleLarge)
+        if (!scanning) {
+            Button(onClick = onScan, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
+                Icon(androidx.compose.ui.res.painterResource(R.drawable.ic_broom), contentDescription = null, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.size(ThorSpacing.sm))
+                Text(string(if (exampleMode) R.string.dashboard_scan_example else R.string.dashboard_scan), style = MaterialTheme.typography.titleLarge)
             }
         }
 
         if (lastScanMs > 0 || exampleMode) {
-            OutlinedButton(onClick = onResults, modifier = Modifier.fillMaxWidth().height(52.dp)) { Text("Bekijk resultaten") }
+            OutlinedButton(onClick = onResults, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(string(R.string.dashboard_view_results)) }
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = onTrash, modifier = Modifier.weight(1f)) { Text("Prullenbak") }
-            OutlinedButton(onClick = onSettings, modifier = Modifier.weight(1f)) { Text("Instellingen") }
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            if (maxWidth < 360.dp) {
+                Column(verticalArrangement = Arrangement.spacedBy(ThorSpacing.sm)) {
+                    TileButton(string(R.string.common_trash), Icons.Filled.DeleteOutline, onTrash)
+                    TileButton(string(R.string.common_settings), Icons.Filled.Settings, onSettings)
+                }
+            } else {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ThorSpacing.sm)) {
+                    Box(Modifier.weight(1f)) { TileButton(string(R.string.common_trash), Icons.Filled.DeleteOutline, onTrash) }
+                    Box(Modifier.weight(1f)) { TileButton(string(R.string.common_settings), Icons.Filled.Settings, onSettings) }
+                }
+            }
         }
-        HonestText(HONEST_TRASH)
+        HonestTextRes(R.string.honest_trash)
     }
 }
 
-// ---------------------------------------------------------------- Resultaten (overzicht)
+@Composable
+private fun BadgeCountRow(risk: Risk, count: Int, dark: Boolean) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(ThorSpacing.sm)) {
+        RiskBadge(risk, dark); Text(plural(R.plurals.items_count, count, count))
+    }
+}
+
+@Composable
+private fun TileButton(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, onClick: () -> Unit) {
+    OutlinedButton(onClick = onClick, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
+        Icon(icon, contentDescription = null); Spacer(Modifier.size(ThorSpacing.sm)); Text(label)
+    }
+}
+
+@Composable
+fun scopeLabel(kind: ScopeKind, safCount: Int): String = when (kind) {
+    ScopeKind.MEDIA_LIBRARY -> string(R.string.scope_media_library)
+    ScopeKind.MEDIA_LIMITED -> string(R.string.scope_media_limited)
+    ScopeKind.OWN_CACHE -> string(R.string.scope_own_cache)
+    ScopeKind.TOP_LEVEL_ALL_FILES -> string(R.string.scope_top_level)
+    ScopeKind.SAF_FOLDERS -> plural(R.plurals.chosen_folders, safCount, safCount)
+    ScopeKind.EXAMPLE_PREVIEW -> string(R.string.scope_example_preview)
+}
+
+// ---------------------------------------------------------------- Results
 
 data class CategorySummary(
     val categoryId: String,
-    val label: String,
+    val labelRes: Int,
     val count: Int,
     val totalBytes: Long,
     val oldestMs: Long,
     val risk: Risk,
 )
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ResultsScreen(
     summaries: List<CategorySummary>,
     neverCount: Int,
     neverSample: Finding?,
-    filter: String, // ALLES / SAFE / REVIEW / NEVER
+    filter: String,
     onFilterChange: (String) -> Unit,
     search: String, onSearchChange: (String) -> Unit,
     onCategory: (String) -> Unit,
     selectedCount: Int,
     onViewSelection: () -> Unit,
     incomplete: Boolean,
-    thumbnailsHint: String?,
+    showThumbnailsHint: Boolean,
     exampleMode: Boolean,
     dark: Boolean,
     hasUsageAccess: Boolean,
-    otherAppCaches: List<Pair<String, Long>>, // app-label, cacheBytes (alleen eigen berekening in Main)
+    otherAppCaches: List<Pair<String, Long>>,
     onOpenUsageAccessSettings: () -> Unit,
     onOpenAppDetails: (String) -> Unit,
     onBack: () -> Unit,
 ) {
     var showNeverSheet by remember { mutableStateOf(false) }
+    val locale = activeLocale()
+    val totalBytes = summaries.sumOf { it.totalBytes }
+    val labelsById = summaries.associate { it.categoryId to string(it.labelRes) }
     Scaffold(
         bottomBar = {
-            if (selectedCount > 0) {
+            AnimatedVisibility(visible = selectedCount > 0) {
                 Surface(shadowElevation = 8.dp) {
-                    Row(
-                        Modifier.fillMaxWidth().padding(12.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text("$selectedCount geselecteerd", style = MaterialTheme.typography.titleMedium)
-                        Button(onClick = onViewSelection) { Text("Bekijk selectie") }
+                    Row(Modifier.fillMaxWidth().padding(ThorSpacing.md), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text(plural(R.plurals.selected_count, selectedCount, selectedCount), style = MaterialTheme.typography.titleMedium)
+                        Button(onClick = onViewSelection, modifier = Modifier.heightIn(min = 52.dp)) { Text(string(R.string.dashboard_view_results)) }
                     }
                 }
             }
         }
     ) { padding ->
-        Column(
-            Modifier.fillMaxSize().padding(padding).padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = onBack) { Text("← Overzicht") }
-                Text("Resultaten", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-            }
-            if (exampleMode) ExampleChip()
-            if (incomplete) HonestText(HONEST_INCOMPLETE)
-            if (thumbnailsHint != null) HonestText(thumbnailsHint)
+        Column(Modifier.fillMaxSize().padding(padding)) {
+            ScreenHeader(string(R.string.results_title), onBack = onBack)
+            Column(Modifier.fillMaxSize().padding(horizontal = ThorSpacing.lg).padding(bottom = ThorSpacing.lg), verticalArrangement = Arrangement.spacedBy(ThorSpacing.md)) {
+                if (exampleMode) ExampleChip()
+                if (incomplete) HonestTextRes(R.string.honest_incomplete)
+                if (showThumbnailsHint) HonestTextRes(R.string.results_thumbnails_hint)
 
-            OutlinedTextField(
-                value = search, onValueChange = onSearchChange,
-                label = { Text("Zoek op naam of pad") },
-                singleLine = true, modifier = Modifier.fillMaxWidth(),
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("ALLES" to "Alles", "SAFE" to "Veilig", "REVIEW" to "Review", "NEVER" to "Nooit").forEach { (k, lbl) ->
-                    FilterChip(
-                        selected = filter == k, onClick = { onFilterChange(k) },
-                        label = { Text(lbl) },
-                    )
-                }
-            }
-
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.weight(1f)) {
-                items(summaries.filter { s ->
-                    (filter == "ALLES" || s.risk.name == filter) &&
-                        (search.isBlank() || s.label.contains(search, true) || s.categoryId.contains(search, true))
-                }) { s ->
-                    val neverRow = s.risk == Risk.NEVER
-                    Card(
-                        modifier = Modifier.fillMaxWidth().then(
-                            if (neverRow) Modifier.clickable { showNeverSheet = true } else Modifier.clickable { onCategory(s.categoryId) }
-                        ),
-                    ) {
-                        Row(
-                            Modifier.padding(12.dp).fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            if (neverRow) Text("🔒", style = MaterialTheme.typography.titleLarge)
-                            Column(Modifier.weight(1f)) {
-                                Text(s.label, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                                Text(
-                                    "${s.count} items · ${formatBytes(s.totalBytes)}" +
-                                        if (s.oldestMs > 0) " · oudste: ${formatDateNl(s.oldestMs)}" else "",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            RiskBadge(s.risk, dark)
-                        }
+                Box(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large).background(heroGradient(dark))) {
+                    Column(Modifier.padding(ThorSpacing.xl)) {
+                        Text(string(R.string.results_reclaimable, formatBytes(totalBytes, locale)), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = HeroOn)
                     }
                 }
 
-                // Orphan/INFO suggesties onder REVIEW-kop (geen scan).
-                item {
-                    Text("Suggesties voor andere apps", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                OutlinedTextField(
+                    value = search, onValueChange = onSearchChange,
+                    label = { Text(string(R.string.results_search_label)) },
+                    leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                    singleLine = true, modifier = Modifier.fillMaxWidth(),
+                )
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(ThorSpacing.sm), verticalArrangement = Arrangement.spacedBy(ThorSpacing.sm)) {
+                    listOf("ALLES" to string(R.string.results_filter_all), "SAFE" to string(R.string.results_filter_safe), "REVIEW" to string(R.string.results_filter_review), "NEVER" to string(R.string.results_filter_never)).forEach { (k, lbl) ->
+                        FilterChip(selected = filter == k, onClick = { onFilterChange(k) }, label = { Text(lbl) })
+                    }
                 }
-                item {
-                    Card(modifier = Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text("Cache van andere apps", fontWeight = FontWeight.Bold)
-                            Text(HONEST_CACHE_SUGGESTION)
-                            if (!hasUsageAccess) {
-                                Text("ThorCleanUp heeft geen toegang tot opslaggebruik. Geef die toegang om caches per app te zien (ThorCleanUp kan ze toch niet zelf wissen).")
-                                OutlinedButton(onClick = onOpenUsageAccessSettings, modifier = Modifier.fillMaxWidth()) {
-                                    Text("Toegang tot opslaggebruik instellen")
+
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(ThorSpacing.md), modifier = Modifier.weight(1f)) {
+                    items(summaries.filter { s ->
+                        (filter == "ALLES" || s.risk.name == filter) &&
+                            (search.isBlank() || (labelsById[s.categoryId] ?: "").contains(search, true) || s.categoryId.contains(search, true))
+                    }, key = { it.categoryId }) { s ->
+                        val neverRow = s.risk == Risk.NEVER
+                        val share = if (totalBytes > 0) ((s.totalBytes * 100) / totalBytes).toInt() else 0
+                        Card(
+                            shape = MaterialTheme.shapes.large,
+                            colors = if (neverRow) CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant) else CardDefaults.cardColors(),
+                            modifier = Modifier.fillMaxWidth().then(
+                                if (neverRow) Modifier.clickable { showNeverSheet = true } else Modifier.clickable { onCategory(s.categoryId) }
+                            ),
+                        ) {
+                            Column(Modifier.padding(ThorSpacing.md), verticalArrangement = Arrangement.spacedBy(ThorSpacing.sm)) {
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(ThorSpacing.md)) {
+                                    if (neverRow) IconTile(Icons.Filled.Lock, null) else IconTile(categoryIcon(s.categoryId), null)
+                                    Column(Modifier.weight(1f)) {
+                                        Text(string(s.labelRes), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                                        Text(
+                                            plural(R.plurals.items_count, s.count, s.count) + " · " + formatBytes(s.totalBytes, locale) +
+                                                if (s.oldestMs > 0) " · " + string(R.string.results_oldest, formatDate(s.oldestMs, locale)) else "",
+                                            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    RiskBadge(s.risk, dark)
                                 }
-                            } else if (otherAppCaches.isEmpty()) {
-                                Text("Geen cachegegevens gevonden, of alles is al klein.")
-                            } else {
-                                otherAppCaches.forEach { (pkg, bytes) ->
-                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                        Column(Modifier.weight(1f)) {
-                                            Text(pkg, style = MaterialTheme.typography.bodyLarge)
-                                            Text(formatBytes(bytes), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                        }
-                                        OutlinedButton(onClick = { onOpenAppDetails(pkg) }) { Text("Open in Instellingen") }
+                                if (!neverRow && totalBytes > 0) {
+                                    val shareText = string(R.string.results_share_semantics, share)
+                                    Box(
+                                        Modifier.fillMaxWidth().heightIn(min = 4.dp).clip(MaterialTheme.shapes.extraSmall)
+                                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                                            .semantics { contentDescription = shareText },
+                                    ) {
+                                        Box(Modifier.fillMaxWidth(share / 100f).heightIn(min = 4.dp).clip(MaterialTheme.shapes.extraSmall).background(MaterialTheme.colorScheme.primary))
                                     }
                                 }
                             }
                         }
                     }
-                }
-                item {
-                    Card(modifier = Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text("Browsercache en wees-appgegevens", fontWeight = FontWeight.Bold)
-                            Text("Deze cache kan ThorCleanUp niet zelf legen. Wis hem via Instellingen → Apps → [app] → Opslag → Cache wissen.")
-                            Text("ThorCleanUp kan browsercaches en achtergelaten appgegevens niet zien of wissen; dit is een eerlijke uitlegkaart, geen nep-scan met nulresultaat.")
-                        }
-                    }
-                }
-                if (neverCount > 0) {
+
+                    item { Text(string(R.string.results_suggestions), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
                     item {
-                        Card(modifier = Modifier.fillMaxWidth()) {
-                            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    Text("🔒"); RiskBadge(Risk.NEVER, dark)
+                        Card(shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(ThorSpacing.md), verticalArrangement = Arrangement.spacedBy(ThorSpacing.sm)) {
+                                Text(string(R.string.results_other_cache), fontWeight = FontWeight.Bold)
+                                HonestTextRes(R.string.honest_cache_suggestion)
+                                if (!hasUsageAccess) {
+                                    Text(string(R.string.results_no_usage_access))
+                                    OutlinedButton(onClick = onOpenUsageAccessSettings, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text(string(R.string.results_open_usage)) }
+                                } else if (otherAppCaches.isEmpty()) {
+                                    Text(string(R.string.results_no_cache_data))
+                                } else {
+                                    otherAppCaches.forEach { (pkg, bytes) ->
+                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                            Column(Modifier.weight(1f)) {
+                                                Text(pkg, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                                Text(formatBytes(bytes, locale), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            }
+                                            OutlinedButton(onClick = { onOpenAppDetails(pkg) }) { Text(string(R.string.results_open_in_settings)) }
+                                        }
+                                    }
                                 }
-                                Text("$neverCount item(s) overgeslagen volgens de denylist. Ze zijn nooit selecteerbaar, ook niet via 'Selecteer alles'.")
-                                if (neverSample != null) {
-                                    Text("Voorbeeld: ${neverSample.name} — ${neverSample.reason}", style = MaterialTheme.typography.bodySmall)
-                                }
-                                OutlinedButton(onClick = { showNeverSheet = true }) { Text("Uitleg over de denylist") }
                             }
                         }
                     }
-                }
-            }
-            if (showNeverSheet) {
-                Card(modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Waarom zijn deze NOOIT?", fontWeight = FontWeight.Bold)
-                        Text("De denylist wint altijd: databases (*.db/*.sqlite*), sleutels (*.pem, *.key, id_rsa*, id_ed25519*, credentials), browserprivénamen (History, Cookies, Login Data, Web Data), alles in Android/data en Android/obb, bestanden jonger dan 7 dagen (behalve de expliciete junk-/thumbnailregels), nog lopende downloads) en alles buiten de toegestane roots.")
-                        Text("Daarom kun je ze niet aanvinken, ook niet via 'Selecteer veilige' of 'selecteer alles'. De actielaag controleert dit nog een keer direct vóór het verplaatsen.")
-                        OutlinedButton(onClick = { showNeverSheet = false }, modifier = Modifier.fillMaxWidth()) { Text("Sluiten") }
+                    item {
+                        Card(shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(ThorSpacing.md), verticalArrangement = Arrangement.spacedBy(ThorSpacing.sm)) {
+                                Text(string(R.string.results_browser_cache_title), fontWeight = FontWeight.Bold)
+                                HonestTextRes(R.string.honest_cache_suggestion)
+                                Text(string(R.string.results_browser_cache_text))
+                            }
+                        }
+                    }
+                    if (neverCount > 0) {
+                        item {
+                            Card(shape = MaterialTheme.shapes.large, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant), modifier = Modifier.fillMaxWidth()) {
+                                Column(Modifier.padding(ThorSpacing.md), verticalArrangement = Arrangement.spacedBy(ThorSpacing.sm)) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(ThorSpacing.sm), verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(Icons.Filled.Lock, contentDescription = null); RiskBadge(Risk.NEVER, dark)
+                                    }
+                                    Text(plural(R.plurals.never_skipped_denylist, neverCount, neverCount))
+                                    if (neverSample != null) {
+                                        Text(string(R.string.results_example_sample, neverSample.name, reasonTextResolved(neverSample)), style = MaterialTheme.typography.bodySmall)
+                                    }
+                                    OutlinedButton(onClick = { showNeverSheet = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text(string(R.string.results_never_title)) }
+                                }
+                            }
+                        }
+                    }
+                    if (showNeverSheet) {
+                        item {
+                            Card(shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth()) {
+                                Column(Modifier.padding(ThorSpacing.md), verticalArrangement = Arrangement.spacedBy(ThorSpacing.sm)) {
+                                    Text(string(R.string.results_never_title), fontWeight = FontWeight.Bold)
+                                    Text(string(R.string.results_never_explain))
+                                    Text(string(R.string.results_never_explain2))
+                                    OutlinedButton(onClick = { showNeverSheet = false }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text(string(R.string.common_close)) }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -486,13 +529,22 @@ fun ResultsScreen(
     }
 }
 
-// ---------------------------------------------------------------- Detail per categorie
+@Composable
+private fun reasonTextResolved(f: Finding): String {
+    var t = if (f.reasonArgs.isEmpty()) string(f.reasonRes) else string(f.reasonRes, *f.reasonArgs.toTypedArray())
+    if (f.reasonSuffixRes != 0) t += string(f.reasonSuffixRes)
+    return t
+}
+
+// ---------------------------------------------------------------- Detail
 
 enum class SortMode { SIZE, OLDEST, NAME }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DetailScreen(
     categoryLabel: String,
+    categoryId: String,
     items: List<Finding>,
     totalInCategory: Int,
     selectedIds: Set<String>,
@@ -505,6 +557,7 @@ fun DetailScreen(
     dark: Boolean,
 ) {
     var sortMode by remember { mutableStateOf(SortMode.SIZE) }
+    val locale = activeLocale()
     val sorted = remember(items, sortMode) {
         when (sortMode) {
             SortMode.SIZE -> items.sortedByDescending { it.sizeBytes }
@@ -512,63 +565,62 @@ fun DetailScreen(
             SortMode.NAME -> items.sortedBy { it.name.lowercase() }
         }
     }
-    Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = onBack) { Text("← Resultaten") }
-            Column(Modifier.weight(1f)) {
-                Text(categoryLabel, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                Text("${items.size} zichtbaar van $totalInCategory totaal", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Column(Modifier.fillMaxSize()) {
+        ScreenHeader(categoryLabel, onBack = onBack, subtitle = string(R.string.detail_visible_of, items.size, totalInCategory))
+        Column(Modifier.fillMaxSize().padding(horizontal = ThorSpacing.lg).padding(bottom = ThorSpacing.lg), verticalArrangement = Arrangement.spacedBy(ThorSpacing.md)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(ThorSpacing.md)) {
+                IconTile(categoryIcon(categoryId), null, sizeDp = 48)
+                RiskBadge(risk, dark)
             }
-        }
-        if (exampleMode) ExampleChip()
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(SortMode.SIZE to "Grootte", SortMode.OLDEST to "Oudste", SortMode.NAME to "Naam").forEach { (m, lbl) ->
-                FilterChip(selected = sortMode == m, onClick = { sortMode = m }, label = { Text(lbl) })
+            if (exampleMode) ExampleChip()
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(ThorSpacing.sm), verticalArrangement = Arrangement.spacedBy(ThorSpacing.sm)) {
+                listOf(SortMode.SIZE to string(R.string.detail_sort_size), SortMode.OLDEST to string(R.string.detail_sort_oldest), SortMode.NAME to string(R.string.detail_sort_name)).forEach { (m, lbl) ->
+                    FilterChip(selected = sortMode == m, onClick = { sortMode = m }, label = { Text(lbl) })
+                }
             }
-        }
-        if (risk == Risk.SAFE) {
-            OutlinedButton(onClick = onSelectSafe, modifier = Modifier.fillMaxWidth()) { Text("Selecteer veilige") }
-        }
-        if (risk == Risk.NEVER) {
-            HonestText("🔒 Deze items staan op de denylist en zijn nooit selecteerbaar — ook niet via 'Selecteer alles'. De denylist wint altijd.")
-        }
-        if (items.isEmpty()) {
-            Text("Geen items in deze categorie.", style = MaterialTheme.typography.bodyLarge)
-        }
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f)) {
-            items(sorted, key = { it.id }) { f ->
-                val isNever = f.risk == Risk.NEVER
-                Card(modifier = Modifier.fillMaxWidth()) {
-                    Row(
-                        Modifier.padding(8.dp).fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+            if (risk == Risk.SAFE) {
+                OutlinedButton(onClick = onSelectSafe, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text(string(R.string.detail_select_safe)) }
+            }
+            if (risk == Risk.NEVER) HonestTextRes(R.string.detail_never_note)
+            if (items.isEmpty()) {
+                Text(string(R.string.detail_empty), style = MaterialTheme.typography.bodyLarge)
+            }
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(ThorSpacing.sm), modifier = Modifier.weight(1f)) {
+                items(sorted, key = { it.id }) { f ->
+                    val isNever = f.risk == Risk.NEVER
+                    Card(
+                        shape = MaterialTheme.shapes.medium,
+                        colors = if (isNever) CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant) else CardDefaults.cardColors(),
+                        modifier = Modifier.fillMaxWidth(),
                     ) {
-                        if (isNever) {
-                            Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) { Text("🔒", style = MaterialTheme.typography.titleLarge) }
-                        } else {
-                            Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-                                Checkbox(
-                                    checked = f.id in selectedIds,
-                                    onCheckedChange = { onToggle(f, it) },
+                        Row(Modifier.padding(ThorSpacing.sm).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(ThorSpacing.sm)) {
+                            if (isNever) {
+                                Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) { Icon(Icons.Filled.Lock, contentDescription = string(R.string.risk_never)) }
+                            } else {
+                                Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                                    Checkbox(
+                                        checked = f.id in selectedIds,
+                                        onCheckedChange = { onToggle(f, it) },
+                                    )
+                                }
+                            }
+                            IconTile(typeIconVector(f), null, sizeDp = 40)
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(ThorSpacing.xs)) {
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(ThorSpacing.sm)) {
+                                    Text(f.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                    RiskBadge(f.risk, dark)
+                                }
+                                Text(f.displayPath, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(
+                                    formatBytes(f.sizeBytes, locale) + " · " + formatAgeLocalized(f.modifiedMs, nowMs) + " · " + formatDate(f.modifiedMs, locale),
+                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
+                                FindingReasonText(f)
+                                if (!f.trashableViaMediaStore && f.sourceType == SourceType.SAF) {
+                                    Text(string(R.string.detail_report_only), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                                }
                             }
                         }
-                        Text(typeIcon(f), style = MaterialTheme.typography.titleLarge)
-                        Column(Modifier.weight(1f)) {
-                            Text(f.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, maxLines = 2)
-                            Text(f.displayPath, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-                            Text(
-                                "${formatBytes(f.sizeBytes)} · ${formatAgeNl(f.modifiedMs, nowMs)} · ${formatDateNl(f.modifiedMs)}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            Text(f.reason, style = MaterialTheme.typography.bodySmall)
-                            if (!f.trashableViaMediaStore && f.sourceType.name == "SAF") {
-                                Text("Alleen rapportage in deze versie; ThorCleanUp verwijdert dit in deze versie niet.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-                            }
-                        }
-                        RiskBadge(f.risk, dark = dark)
                     }
                 }
             }
