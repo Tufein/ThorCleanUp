@@ -1,0 +1,20 @@
+# Android build-outputs en lokale configuratie
+android/.gradle/
+android/app/build/
+android/build/
+android/local.properties
+**/*.jks
+**/*.keystore
+debug.keystore
+
+# Python
+__pycache__/
+*.pyc
+
+# Core dumps en rotzooi
+core.*
+core
+.DS_Store
+
+# De gebouwde APK gaat als GitHub Release-asset mee, niet in de commit-history.
+ThorCleanUp.apk

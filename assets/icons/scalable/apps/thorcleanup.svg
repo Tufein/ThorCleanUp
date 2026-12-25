@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <title>ThorCleanUp</title>
+  <rect x="6" y="6" width="116" height="116" rx="27" fill="#1D2B4A" stroke="#33496E" stroke-width="3"/>
+  <g transform="rotate(-26 64 64)">
+    <polygon points="69,56 52,89 62,89 54,114 77,82 66,82 73,56" fill="#FFC61A"/>
+    <clipPath id="headClip"><rect x="28" y="32" width="72" height="27" rx="7"/></clipPath>
+    <g clip-path="url(#headClip)">
+      <rect x="28" y="32" width="72" height="27" fill="#EDF2FA"/>
+      <rect x="28" y="32" width="15" height="27" fill="#B9C8DC"/>
+      <rect x="85" y="32" width="15" height="27" fill="#B9C8DC"/>
+      <rect x="59" y="32" width="10" height="27" fill="#FFC61A"/>
+    </g>
+  </g>
+  <path d="M32 89 L35.5 96.5 L43 100 L35.5 103.5 L32 111 L28.5 103.5 L21 100 L28.5 96.5 Z" fill="#EDF2FA"/>
+</svg>

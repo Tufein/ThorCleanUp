@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">ThorCleanUp</string>
+    <string name="honest_scope">ThorCleanUp ziet alleen de mediabibliotheek en de mappen die jij kiest. De caches en privébestanden van andere apps kan geen enkele gewone app lezen of wissen — Android blokkeert dat bewust.</string>
+    <string name="honest_cache_suggestion">Deze cache kan ThorCleanUp niet zelf legen. Wis hem via Instellingen → Apps → [app] → Opslag → Cache wissen.</string>
+    <string name="honest_all_files">Ook met \'Alle bestanden\' blijven de privébestanden en caches van andere apps onzichtbaar. ThorCleanUp scant ze nooit.</string>
+    <string name="honest_trash">Verplaatst naar de prullenbak is niet gewist. Items blijven ±30 dagen herstelbaar; daarna wist Android ze automatisch.</string>
+    <string name="honest_trash_log">Alleen items die ThorCleanUp zelf verplaatste, zie je hier. Items in de prullenbak van de app Bestanden herstel je daar.</string>
+    <string name="honest_incomplete">Niet alles kon worden gelezen. Resultaten kunnen onvolledig zijn.</string>
+</resources>

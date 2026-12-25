@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "thorcleanup"
+version = "1.0.0"
+description = "Veilig schijfopruimen: nooit direct rm, altijd naar prullenbak of quarantaine"
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+dependencies = []
+
+[project.scripts]
+thorcleanup = "thorcleanup.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["thorcleanup*"]

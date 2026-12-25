@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=ThorCleanUp
+GenericName=Schijfopruimer
+Comment=Verloren, rommel- en onnodige bestanden veilig opsporen en opruimen
+Exec=thorcleanup
+Icon=thorcleanup
+Terminal=false
+Categories=Utility;System;
+Keywords=opruimen;schijf;rommel;weesbestanden;cleanup;disk;
+StartupNotify=true
+StartupWMClass=thorcleanup
+DBusActivatable=false
