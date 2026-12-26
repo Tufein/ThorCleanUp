@@ -1,6 +1,30 @@
 package com.thorcleanup.app
 
 import android.Manifest
+import android.os.SystemClock
+import android.view.KeyEvent as AndroidKeyEvent
+import android.view.MotionEvent
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.VerticalDivider
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.nativeKeyCode
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import android.app.Activity
 import android.app.AppOpsManager
 import android.app.usage.StorageStatsManager
@@ -85,6 +109,22 @@ import com.thorcleanup.app.data.safDisplayName
 import com.thorcleanup.app.scanner.Scanner
 import com.thorcleanup.app.trash.TrashActions
 import com.thorcleanup.app.trash.isDirectDelete
+import com.thorcleanup.app.ui.DetailPane
+import com.thorcleanup.app.ui.gamepadActie
+import com.thorcleanup.app.ui.GamepadActie
+import com.thorcleanup.app.ui.SchermContext
+import com.thorcleanup.app.ui.tweePanelen
+import com.thorcleanup.app.ui.touchExplorationEnabled
+import com.thorcleanup.app.ui.thorFocusRing
+import com.thorcleanup.app.ui.rememberReduceMotion
+import com.thorcleanup.app.ui.KEY_BUTTON_X
+import com.thorcleanup.app.ui.KEY_BUTTON_Y
+import com.thorcleanup.app.ui.KEY_BUTTON_A
+import com.thorcleanup.app.ui.KEY_BUTTON_B
+import com.thorcleanup.app.ui.KEY_BUTTON_L1
+import com.thorcleanup.app.ui.KEY_BUTTON_R1
+import androidx.compose.foundation.layout.safeDrawingPadding
+import com.thorcleanup.app.ui.ThorSpacing
 import com.thorcleanup.app.ui.CategorySummary
 import com.thorcleanup.app.ui.ConfirmScreen
 import com.thorcleanup.app.ui.DashboardScreen
@@ -130,6 +170,36 @@ class MainActivity : ComponentActivity() {
         setContent {
             ThorApp(activity = this, pendingNav = pendingNav, onConsumeNav = { pendingNav = null })
         }
+    }
+
+    // Stick -> D-pad-esque KeyEvents (alleen als TalkBack/touch-exploration UIT staat).
+    private var lastStickMs = 0L
+    override fun onGenericMotionEvent(event: MotionEvent): Boolean {
+        if (event.source and android.view.InputDevice.SOURCE_JOYSTICK != android.view.InputDevice.SOURCE_JOYSTICK &&
+            event.source and android.view.InputDevice.SOURCE_GAMEPAD != android.view.InputDevice.SOURCE_GAMEPAD) {
+            return super.onGenericMotionEvent(event)
+        }
+        val am = getSystemService(android.content.Context.ACCESSIBILITY_SERVICE) as? android.view.accessibility.AccessibilityManager
+        if (am?.isTouchExplorationEnabled == true) return super.onGenericMotionEvent(event)
+        val now = System.currentTimeMillis()
+        if (now - lastStickMs < 180L) return super.onGenericMotionEvent(event)
+        val lx = event.getAxisValue(MotionEvent.AXIS_X); val ly = event.getAxisValue(MotionEvent.AXIS_Y)
+        val dirL = com.thorcleanup.app.ui.stickRichting(lx, ly)
+        val rz = event.getAxisValue(MotionEvent.AXIS_RZ)
+        val dirR = if (kotlin.math.abs(rz) >= 0.55f) (if (rz > 0) com.thorcleanup.app.ui.Richting.DOWN else com.thorcleanup.app.ui.Richting.UP) else null
+        val dir = dirL ?: dirR ?: return super.onGenericMotionEvent(event)
+        lastStickMs = now
+        val code = when (dir) {
+            com.thorcleanup.app.ui.Richting.UP -> AndroidKeyEvent.KEYCODE_DPAD_UP
+            com.thorcleanup.app.ui.Richting.DOWN -> AndroidKeyEvent.KEYCODE_DPAD_DOWN
+            com.thorcleanup.app.ui.Richting.LEFT -> AndroidKeyEvent.KEYCODE_DPAD_LEFT
+            com.thorcleanup.app.ui.Richting.RIGHT -> AndroidKeyEvent.KEYCODE_DPAD_RIGHT
+        }
+        val t0 = SystemClock.uptimeMillis()
+        // Dispatch als KeyEvents naar de gefocuste view (decor kiest gefocust kind door).
+        window.decorView.dispatchKeyEvent(AndroidKeyEvent(t0, t0, AndroidKeyEvent.ACTION_DOWN, code, 0))
+        window.decorView.dispatchKeyEvent(AndroidKeyEvent(t0, t0, AndroidKeyEvent.ACTION_UP, code, 0))
+        return true
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -224,10 +294,13 @@ fun ThorApp(activity: ComponentActivity, pendingNav: String? = null, onConsumeNa
     var themeMode by remember { mutableStateOf(prefs.themeMode) }
     var exampleMode by remember { mutableStateOf(prefs.exampleMode) }
     var onboarding by remember { mutableStateOf(!prefs.onboardingDone) }
-    var tab by remember { mutableStateOf(Tab.OVERZICHT) }
-    var sub by remember { mutableStateOf<Screen?>(null) }
+    // Display-wissel: tab/sub/selectie overleven config-wissel binnen proces (rememberSaveable).
+    var tab by rememberSaveable { mutableStateOf(Tab.OVERZICHT) }
+    var sub by rememberSaveable { mutableStateOf<Screen?>(null) }
     var findings by remember { mutableStateOf<List<Finding>>(emptyList()) }
-    var selectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var selectedIds by rememberSaveable(
+        stateSaver = listSaver<Set<String>, String>(save = { it.toList() }, restore = { it.toSet() })
+    ) { mutableStateOf<Set<String>>(emptySet()) }
     var neverSkipped by remember { mutableStateOf(prefs.lastScanNeverSkipped) }
     var incomplete by remember { mutableStateOf(false) }
     var lastScanMs by remember { mutableStateOf(prefs.lastScanMs) }
@@ -246,9 +319,17 @@ fun ThorApp(activity: ComponentActivity, pendingNav: String? = null, onConsumeNa
     var notifIsGranted by remember { mutableStateOf(notifGranted(ctx)) }
     var safTrees by remember { mutableStateOf(prefs.safTreeUris) }
 
-    var resultsFilter by remember { mutableStateOf("ALLES") }
-    var resultsSearch by remember { mutableStateOf("") }
-    var detailCategory by remember { mutableStateOf("") }
+    var resultsFilter by rememberSaveable { mutableStateOf("ALLES") }
+    var resultsSearch by rememberSaveable { mutableStateOf("") }
+    var resultsSort by rememberSaveable { mutableStateOf("DEFAULT") }
+    var previewCategory by rememberSaveable { mutableStateOf("") }
+    var detailCategory by rememberSaveable { mutableStateOf("") }
+    var textFieldFocused by remember { mutableStateOf(false) }
+    var detailPaneFocused by remember { mutableStateOf(false) }
+    var analyzerPrimary by remember { mutableStateOf<() -> Unit>({}) }
+    var analyzerSecondary by remember { mutableStateOf<() -> Unit>({}) }
+    val categoryFocusers = remember { mutableMapOf<String, FocusRequester>() }
+    val detailFirstFocus = remember { FocusRequester() }
     var outcome by remember { mutableStateOf(Outcome()) }
     var lastSelectedTotal by remember { mutableStateOf(0) }
     var trashVersion by remember { mutableStateOf(0) }
@@ -504,6 +585,73 @@ fun ThorApp(activity: ComponentActivity, pendingNav: String? = null, onConsumeNa
         launchTrashSender(sender)
     }
 
+    fun restoreLastBatch(): Boolean {
+        val log = prefs.trashLog()
+        val lastBatch = log.maxByOrNull { it.trashedAtMs }?.let { last ->
+            log.filter { it.batchId == last.batchId && trashActions.uriExists(it.uri) }
+        } ?: emptyList()
+        if (lastBatch.isEmpty()) return false
+        restoreEntries(lastBatch)
+        return true
+    }
+
+    /** Eén back-logica voor BackHandler én gamepad-B (geen duplicatie). */
+    fun doBack() {
+        when {
+            sub == Screen.DETAIL || sub == Screen.CONFIRM -> { sub = null; tab = Tab.RESULTATEN }
+            sub == Screen.RESULT -> { sub = null; tab = Tab.OVERZICHT }
+            sub == Screen.TRASH || sub == Screen.SETTINGS -> { sub = null; tab = Tab.MEER }
+            sub != null -> sub = null
+            else -> tab = Tab.OVERZICHT
+        }
+    }
+
+    fun currentContext(): SchermContext = when {
+        onboarding -> SchermContext.ONBOARDING
+        sub == Screen.DETAIL -> SchermContext.DETAIL
+        sub == Screen.CONFIRM -> SchermContext.CONFIRM
+        sub == Screen.RESULT -> SchermContext.RESULT
+        sub == Screen.TRASH -> SchermContext.TRASH
+        sub == Screen.SETTINGS -> SchermContext.SETTINGS
+        tab == Tab.OVERZICHT -> SchermContext.DASHBOARD
+        tab == Tab.RESULTATEN -> SchermContext.RESULTS
+        tab == Tab.OPSLAG -> SchermContext.ANALYZER
+        else -> SchermContext.MORE
+    }
+
+    fun contextX(): Boolean = when (currentContext()) {
+        SchermContext.DASHBOARD -> { tab = Tab.OPSLAG; true }
+        SchermContext.RESULTS -> {
+            val cat = previewCategory.ifBlank { detailCategory }
+            val safe = findings.filter { it.categoryId == cat && it.risk == Risk.SAFE }.map { it.id }
+            if (safe.isEmpty()) false else { selectedIds = selectedIds + safe; true }
+        }
+        SchermContext.DETAIL -> {
+            val safe = findings.filter { it.categoryId == detailCategory && it.risk == Risk.SAFE }.map { it.id }
+            if (safe.isEmpty()) false else { selectedIds = selectedIds + safe; true }
+        }
+        SchermContext.ANALYZER -> { analyzerPrimary(); true }
+        SchermContext.TRASH -> {
+            val first = prefs.trashLog().reversed().firstOrNull { !exampleMode && trashActions.uriExists(it.uri) }
+            if (first == null) false else { restoreEntries(listOf(first)); true }
+        }
+        else -> false
+    }
+
+    fun contextY(): Boolean = when (currentContext()) {
+        SchermContext.DASHBOARD -> if (findings.isEmpty()) false else { tab = Tab.RESULTATEN; true }
+        SchermContext.RESULTS -> {
+            resultsSort = when (resultsSort) { "DEFAULT" -> "SIZE"; "SIZE" -> "NAME"; else -> "DEFAULT" }; true
+        }
+        SchermContext.DETAIL -> {
+            val ids = findings.filter { it.categoryId == detailCategory }.map { it.id }.toSet()
+            selectedIds = selectedIds - ids; true
+        }
+        SchermContext.ANALYZER -> { analyzerSecondary(); true }
+        SchermContext.TRASH -> restoreLastBatch()
+        else -> false
+    }
+
     // ---- OTA updates + language ----
     var updateStatus by remember { mutableStateOf<UpdateStatus>(UpdateStatus.Idle) }
     var lastUpdateCheckMs by remember { mutableStateOf(prefs.lastUpdateCheckMs) }
@@ -569,6 +717,28 @@ fun ThorApp(activity: ComponentActivity, pendingNav: String? = null, onConsumeNa
     }
 
     val dark = com.thorcleanup.app.ui.isDark(themeMode)
+    val winW = LocalConfiguration.current.screenWidthDp
+    val winH = LocalConfiguration.current.screenHeightDp
+    val fontScaleNow = LocalDensity.current.fontScale
+    val isWide = winW >= 600
+    val isTwoPaneResults = isWide && tab == Tab.RESULTATEN && sub == null && tweePanelen(winW, fontScaleNow)
+    val touchExpl = touchExplorationEnabled()
+    val focusManager = LocalFocusManager.current
+    val reduceMotionNav = rememberReduceMotion()
+    val gamepadThrottle = remember { mutableMapOf<Int, Long>() }
+
+    fun handleGamepadBack() {
+        if (onboarding) return // B = no-op in onboarding (ook via gamepad)
+        // Tekstveld gefocust: eerste B verlaat alleen het veld (focus clearen), tweede B gaat terug.
+        // (Compose-TextField vangt pijltjes zelf; dit voorkomt per ongeluk navigeren tijdens typen.)
+        if (textFieldFocused) { focusManager.clearFocus(); textFieldFocused = false; return }
+        if (isTwoPaneResults && detailPaneFocused) {
+            runCatching { categoryFocusers[previewCategory]?.requestFocus() }
+            detailPaneFocused = false
+            return
+        }
+        doBack()
+    }
 
     // Shortcut / notificatie-navigatie
     LaunchedEffect(pendingNav) {
@@ -585,7 +755,37 @@ fun ThorApp(activity: ComponentActivity, pendingNav: String? = null, onConsumeNa
     }
 
     ThorTheme(themeMode) {
-        Surface(Modifier.fillMaxSize(), color = androidx.compose.material3.MaterialTheme.colorScheme.background) {
+        Surface(
+            Modifier.fillMaxSize().safeDrawingPadding().focusGroup().onPreviewKeyEvent { ev ->
+                if (touchExpl || ev.type != KeyEventType.KeyDown) false else {
+                    val code = ev.key.nativeKeyCode
+                    val act = gamepadActie(code, currentContext())
+                    // Repeat-onderdrukking voor A/B/X/Y/L/R: zelfde toets binnen 300ms negeren (consumeren).
+                    val nowMs = System.currentTimeMillis()
+                    val throttled = act != GamepadActie.ACTIVATE && act != GamepadActie.NONE &&
+                        nowMs - (gamepadThrottle[code] ?: 0L) < 300L
+                    if (act != GamepadActie.ACTIVATE && act != GamepadActie.NONE) gamepadThrottle[code] = nowMs
+                    if (throttled) true
+                    else when (act) {
+                        GamepadActie.BACK -> { handleGamepadBack(); true }
+                        GamepadActie.TAB_PREV, GamepadActie.TAB_NEXT -> {
+                            val entries = Tab.entries
+                            val idx = entries.indexOf(tab)
+                            val next = if (act == GamepadActie.TAB_NEXT) entries[(idx + 1) % entries.size]
+                            else entries[(idx - 1 + entries.size) % entries.size]
+                            tab = next; sub = null
+                            runCatching { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove) }
+                            true
+                        }
+                        GamepadActie.CONTEXT_X -> contextX()
+                        GamepadActie.CONTEXT_Y -> contextY()
+                        // ACTIVATE: native Button/Checkbox/etc. en thorGamepadActivate-wrappers verwerken zelf; hier niet consumeren (geen dubbele activering).
+                        else -> false
+                    }
+                }
+            },
+            color = androidx.compose.material3.MaterialTheme.colorScheme.background,
+        ) {
             if (onboarding) {
                 OnboardingScreen(
                     appLanguage = appLanguage, onLanguageChange = { applyLanguage(it) },
@@ -623,20 +823,12 @@ fun ThorApp(activity: ComponentActivity, pendingNav: String? = null, onConsumeNa
                     },
                 )
             } else {
-                BackHandler(enabled = sub != null || tab != Tab.OVERZICHT) {
-                    when {
-                        sub == Screen.DETAIL || sub == Screen.CONFIRM -> { sub = null; tab = Tab.RESULTATEN }
-                        sub == Screen.RESULT -> { sub = null; tab = Tab.OVERZICHT }
-                        sub == Screen.TRASH || sub == Screen.SETTINGS -> { sub = null; tab = Tab.MEER }
-                        sub != null -> sub = null
-                        else -> tab = Tab.OVERZICHT
-                    }
-                }
+                BackHandler(enabled = sub != null || tab != Tab.OVERZICHT) { doBack() }
                 val reclaimableBytes = findings.filter { it.risk == Risk.SAFE || it.risk == Risk.REVIEW }.sumOf { it.sizeBytes }
                 Scaffold(
                     bottomBar = {
                         Column(Modifier.fillMaxWidth()) {
-                            if (scanning) {
+                            if (scanning && !isWide) {
                                 val label = if (scanLabelRes != 0) {
                                     if (scanLabelArg != null) ctx.getString(scanLabelRes, scanLabelArg) else ctx.getString(scanLabelRes)
                                 } else ""
@@ -654,7 +846,7 @@ fun ThorApp(activity: ComponentActivity, pendingNav: String? = null, onConsumeNa
                                     }
                                 }
                             }
-                            if (sub == null) {
+                            if (sub == null && !isWide) {
                                 NavigationBar {
                                     NavigationBarItem(
                                         selected = tab == Tab.OVERZICHT,
@@ -699,12 +891,74 @@ fun ThorApp(activity: ComponentActivity, pendingNav: String? = null, onConsumeNa
                         }
                     },
                 ) { padding ->
-                    Box(Modifier.fillMaxSize().padding(padding)) {
+                    Row(Modifier.fillMaxSize().padding(padding)) {
+                        if (isWide) {
+                            NavigationRail(Modifier.width(80.dp).fillMaxHeight()) {
+                                val railOn = sub != Screen.CONFIRM
+                                NavigationRailItem(
+                                    selected = tab == Tab.OVERZICHT, enabled = railOn,
+                                    onClick = { tab = Tab.OVERZICHT; sub = null },
+                                    icon = { Icon(Icons.Filled.Home, contentDescription = ctx.getString(R.string.dashboard_title)) },
+                                    label = { Text(ctx.getString(R.string.dashboard_title)) },
+                                    modifier = Modifier.heightIn(min = 64.dp).thorFocusRing(),
+                                )
+                                NavigationRailItem(
+                                    selected = tab == Tab.RESULTATEN, enabled = railOn,
+                                    onClick = { tab = Tab.RESULTATEN; sub = null },
+                                    icon = {
+                                        BadgedBox(badge = { if (selectedIds.isNotEmpty()) Badge { Text("${selectedIds.size}") } }) {
+                                            Icon(Icons.AutoMirrored.Filled.List, contentDescription = ctx.getString(R.string.results_title))
+                                        }
+                                    },
+                                    label = { Text(ctx.getString(R.string.results_title)) },
+                                    modifier = Modifier.heightIn(min = 64.dp).thorFocusRing(),
+                                )
+                                NavigationRailItem(
+                                    selected = tab == Tab.OPSLAG, enabled = railOn,
+                                    onClick = { tab = Tab.OPSLAG; sub = null },
+                                    icon = { Icon(Icons.Filled.PhotoLibrary, contentDescription = ctx.getString(R.string.nav_storage)) },
+                                    label = { Text(ctx.getString(R.string.nav_storage)) },
+                                    modifier = Modifier.heightIn(min = 64.dp).thorFocusRing(),
+                                )
+                                NavigationRailItem(
+                                    selected = tab == Tab.MEER, enabled = railOn,
+                                    onClick = { tab = Tab.MEER; sub = null },
+                                    icon = {
+                                        BadgedBox(badge = { if (updateStatus is UpdateStatus.Available) Badge { Text("•") } }) {
+                                            Icon(Icons.Filled.MoreHoriz, contentDescription = ctx.getString(R.string.nav_more))
+                                        }
+                                    },
+                                    label = { Text(ctx.getString(R.string.nav_more)) },
+                                    modifier = Modifier.heightIn(min = 64.dp).thorFocusRing(),
+                                )
+                            }
+                        }
+                        Column(Modifier.weight(1f).fillMaxSize()) {
+                            if (isWide && scanning) {
+                                val scanLabel = if (scanLabelRes != 0) {
+                                    // Alleen scan_error is een format-string (%s); andere labels zonder argumenten.
+                                    if (scanLabelArg != null && scanLabelRes == R.string.scan_error) ctx.getString(R.string.scan_error, scanLabelArg) else ctx.getString(scanLabelRes)
+                                } else ""
+                                Surface(color = androidx.compose.material3.MaterialTheme.colorScheme.surfaceVariant, shadowElevation = 2.dp) {
+                                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
+                                        Column(Modifier.weight(1f)) {
+                                            Text(scanLabel, style = androidx.compose.material3.MaterialTheme.typography.bodySmall, maxLines = 1)
+                                            Box(Modifier.fillMaxWidth().heightIn(min = 6.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(3.dp)).background(androidx.compose.ui.graphics.Color.White.copy(alpha = 0.5f))) {
+                                                Box(Modifier.fillMaxWidth(scanProgress.coerceIn(0f, 1f)).heightIn(min = 6.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(3.dp)).background(Brush.horizontalGradient(listOf(Color(0xFFFFD83D), Color(0xFFFFB300)))))
+                                            }
+                                        }
+                                        TextButton(onClick = { scanJob?.cancel(); scanning = false; scanLabelRes = R.string.scan_stopped; scanLabelArg = null }) { Text(ctx.getString(R.string.common_stop)) }
+                                    }
+                                }
+                            }
+                            Box(Modifier.weight(1f).fillMaxWidth()) {
                         AnimatedContent(
                             targetState = sub?.name ?: tab.name,
                             transitionSpec = {
-                                val reduce = false
-                                if (sub != null) {
+                                val reduce = reduceMotionNav
+                                if (reduce) {
+                                    fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                                } else if (sub != null) {
                                     (slideInHorizontally { it / 3 } + fadeIn(tween(300))) togetherWith (slideOutHorizontally { -it / 3 } + fadeOut(tween(300)))
                                 } else {
                                     fadeIn(tween(200)) togetherWith fadeOut(tween(200))
@@ -741,6 +995,9 @@ fun ThorApp(activity: ComponentActivity, pendingNav: String? = null, onConsumeNa
                                         nowMs = System.currentTimeMillis(),
                                         risk = risk,
                                         dark = dark,
+                                        onClearSelection = {
+                                            selectedIds = selectedIds - itemsAll.map { it.id }.toSet()
+                                        },
                                     )
                                 }
                                 Screen.CONFIRM -> {
@@ -759,15 +1016,9 @@ fun ThorApp(activity: ComponentActivity, pendingNav: String? = null, onConsumeNa
                                     outcome = outcome,
                                     onViewTrash = { tab = Tab.MEER; sub = Screen.TRASH },
                                     onRestoreLastBatch = {
-                                        val log = prefs.trashLog()
-                                        val lastBatch = log.maxByOrNull { it.trashedAtMs }?.let { last ->
-                                            log.filter { it.batchId == last.batchId && trashActions.uriExists(it.uri) }
-                                        } ?: emptyList()
-                                        if (lastBatch.isEmpty()) {
+                                        if (!restoreLastBatch()) {
                                             lastSelectedTotal = 0
                                             outcome = Outcome(skipped = listOf(null to LocalizedReason(R.string.outcome_no_restorable)))
-                                        } else {
-                                            restoreEntries(lastBatch)
                                         }
                                     },
                                     onBackToOverview = { sub = null; tab = Tab.OVERZICHT },
@@ -782,13 +1033,7 @@ fun ThorApp(activity: ComponentActivity, pendingNav: String? = null, onConsumeNa
                                         entries = entries,
                                         exampleMode = exampleMode,
                                         onRestore = { restoreEntries(listOf(it.entry)) },
-                                        onRestoreLastBatch = {
-                                            val log = prefs.trashLog()
-                                            val lastBatch = log.maxByOrNull { it.trashedAtMs }?.let { last ->
-                                                log.filter { it.batchId == last.batchId && trashActions.uriExists(it.uri) }
-                                            } ?: emptyList()
-                                            if (lastBatch.isNotEmpty()) restoreEntries(lastBatch)
-                                        },
+                                        onRestoreLastBatch = { restoreLastBatch() },
                                         onBack = { sub = null; tab = Tab.MEER },
                                     )
                                 }
@@ -897,10 +1142,95 @@ fun ThorApp(activity: ComponentActivity, pendingNav: String? = null, onConsumeNa
                                         reclaimableBytes = reclaimableBytes,
                                         trashCount = prefs.trashLog().size,
                                         currentVersion = currentVersion,
+                                        topCategories = buildSummaries(findings, neverSkipped)
+                                            .filter { it.count > 0 && it.risk != Risk.NEVER }
+                                            .sortedByDescending { it.totalBytes }.take(3)
+                                            .map { Triple(it.categoryId, ctx.getString(it.labelRes), it.totalBytes) },
+                                        onOpenCategory = { catId ->
+                                            previewCategory = catId; detailCategory = catId; tab = Tab.RESULTATEN
+                                            if (!isTwoPaneResults) sub = Screen.DETAIL
+                                        },
                                     )
                                     Tab.RESULTATEN -> {
                                         val summaries = buildSummaries(findings, neverSkipped)
                                         val neverSample = findings.firstOrNull { it.risk == Risk.NEVER }
+                                        val effectivePreview = previewCategory.ifBlank {
+                                            summaries.firstOrNull { it.count > 0 && it.risk != Risk.NEVER }?.categoryId ?: ""
+                                        }
+                                        if (isTwoPaneResults) {
+                                            Row(Modifier.fillMaxSize().focusGroup()) {
+                                                val listMod = if (winW >= 840) Modifier.width(400.dp) else Modifier.weight(0.45f)
+                                                Box(listMod.fillMaxHeight()) {
+                                                    ResultsScreen(
+                                                        summaries = summaries,
+                                                        neverCount = neverSkipped,
+                                                        neverSample = neverSample,
+                                                        filter = resultsFilter, onFilterChange = { resultsFilter = it },
+                                                        search = resultsSearch, onSearchChange = { resultsSearch = it },
+                                                        onCategory = { previewCategory = it; detailCategory = it },
+                                                        selectedCount = selectedIds.size,
+                                                        onViewSelection = { sub = Screen.CONFIRM },
+                                                        incomplete = incomplete,
+                                                        showThumbnailsHint = !allFilesGranted,
+                                                        exampleMode = exampleMode, dark = dark,
+                                                        hasUsageAccess = usageGranted,
+                                                        otherAppCaches = remember(usageGranted, trashVersion) { otherAppCaches(ctx) },
+                                                        onOpenUsageAccessSettings = {
+                                                            activity.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+                                                        },
+                                                        onOpenAppDetails = { pkg ->
+                                                            activity.startActivity(
+                                                                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$pkg"))
+                                                            )
+                                                        },
+                                                        onBack = { tab = Tab.OVERZICHT },
+                                                        twoPane = true,
+                                                        previewCategory = effectivePreview,
+                                                        onPreviewCategory = { previewCategory = it; detailCategory = it },
+                                                        categoryFocusRequesterFor = { id -> categoryFocusers.getOrPut(id) { FocusRequester() } },
+                                                        detailFocusRequester = detailFirstFocus,
+                                                        resultsSort = resultsSort,
+                                                        onResultsSortChange = { resultsSort = it },
+                                                        onSearchFocusChange = { textFieldFocused = it },
+                                                    )
+                                                }
+                                                VerticalDivider()
+                                                Box(Modifier.weight(0.55f).fillMaxHeight()) {
+                                                    if (effectivePreview.isBlank() || effectivePreview == "__never__") {
+                                                        Text(ctx.getString(R.string.detail_pane_title), style = androidx.compose.material3.MaterialTheme.typography.titleLarge, modifier = Modifier.padding(ThorSpacing.lg))
+                                                    } else {
+                                                        val itemsAllP = findings.filter { it.categoryId == effectivePreview }
+                                                        val qP = resultsSearch.trim()
+                                                        val itemsP = if (qP.isBlank()) itemsAllP else itemsAllP.filter {
+                                                            it.name.contains(qP, true) || it.displayPath.contains(qP, true)
+                                                        }
+                                                        val riskP = itemsAllP.firstOrNull()?.risk ?: Risk.REVIEW
+                                                        DetailPane(
+                                                            categoryLabel = stringResourceCompat(effectivePreview),
+                                                            categoryId = effectivePreview,
+                                                            items = itemsP,
+                                                            totalInCategory = itemsAllP.size,
+                                                            selectedIds = selectedIds,
+                                                            onToggle = { f, checked ->
+                                                                if (f.risk != Risk.NEVER) selectedIds = if (checked) selectedIds + f.id else selectedIds - f.id
+                                                            },
+                                                            onSelectSafe = {
+                                                                selectedIds = selectedIds + itemsAllP.filter { it.risk == Risk.SAFE }.map { it.id }
+                                                            },
+                                                            onClearSelection = {
+                                                                selectedIds = selectedIds - itemsAllP.map { it.id }.toSet()
+                                                            },
+                                                            exampleMode = exampleMode,
+                                                            nowMs = System.currentTimeMillis(),
+                                                            risk = riskP, dark = dark,
+                                                            modifier = Modifier.fillMaxSize(),
+                                                            firstFocusRequester = detailFirstFocus,
+                                                            onFocusWithinChange = { detailPaneFocused = it },
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        } else {
                                         ResultsScreen(
                                             summaries = summaries,
                                             neverCount = neverSkipped,
@@ -924,7 +1254,11 @@ fun ThorApp(activity: ComponentActivity, pendingNav: String? = null, onConsumeNa
                                                 )
                                             },
                                             onBack = { tab = Tab.OVERZICHT },
+                                            resultsSort = resultsSort,
+                                            onResultsSortChange = { resultsSort = it },
+                                            onSearchFocusChange = { textFieldFocused = it },
                                         )
+                                        }
                                     }
                                     Tab.OPSLAG -> StorageAnalysisScreen(
                                         hasMediaPermission = mediaGranted,
@@ -941,6 +1275,9 @@ fun ThorApp(activity: ComponentActivity, pendingNav: String? = null, onConsumeNa
                                             resultsSearch = frag
                                             tab = Tab.RESULTATEN
                                         },
+                                        onRegisterActions = { primary, secondary ->
+                                            analyzerPrimary = primary; analyzerSecondary = secondary
+                                        },
                                     )
                                     Tab.MEER -> MoreScreen(
                                         currentVersion = currentVersion,
@@ -951,6 +1288,16 @@ fun ThorApp(activity: ComponentActivity, pendingNav: String? = null, onConsumeNa
                                         onStorage = { tab = Tab.OPSLAG },
                                     )
                                 }
+                            }
+                            }
+                            }
+                            if (isWide && winH >= 380 && !touchExpl) {
+                                Text(
+                                    text = ctx.getString(R.string.gamepad_hint),
+                                    style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
+                                    color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 28.dp).padding(horizontal = 16.dp, vertical = 4.dp),
+                                )
                             }
                         }
                     }

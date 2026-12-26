@@ -22,6 +22,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -51,6 +53,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -58,6 +61,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.foundation.focusGroup
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -91,8 +97,9 @@ fun OnboardingScreen(
 ) {
     var step by remember { mutableStateOf(0) }
     val reduce = rememberReduceMotion()
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
     Column(
-        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(ThorSpacing.lg),
+        modifier = Modifier.widthIn(max = 680.dp).fillMaxHeight().verticalScroll(rememberScrollState()).padding(ThorSpacing.lg),
         verticalArrangement = Arrangement.spacedBy(ThorSpacing.md),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(ThorSpacing.md)) {
@@ -196,6 +203,7 @@ fun OnboardingScreen(
             }
         }
     }
+    }
 }
 
 @Composable
@@ -232,11 +240,17 @@ fun DashboardScreen(
     onScan: () -> Unit, onStop: () -> Unit,
     onResults: () -> Unit, onTrash: () -> Unit, onSettings: () -> Unit, onUpdates: () -> Unit,
     reclaimableBytes: Long = 0L, trashCount: Int = 0, currentVersion: String = "",
+    topCategories: List<Triple<String, String, Long>> = emptyList(),
+    onOpenCategory: (String) -> Unit = {},
 ) {
     val locale = activeLocale()
     val reduce = rememberReduceMotion()
     val reclaimShown = rememberCountUp(reclaimableBytes, reduce)
     val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
+    val scanFocus = remember { FocusRequester() }
+    val touchExplD = touchExplorationEnabled()
+    val dashWidth = windowWidthDp()
+    LaunchedEffect(dashWidth) { if (!touchExplD) runCatching { scanFocus.requestFocus() } }
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(ThorSpacing.lg),
         verticalArrangement = Arrangement.spacedBy(ThorSpacing.md),
@@ -289,7 +303,7 @@ fun DashboardScreen(
                 } else {
                     Spacer(Modifier.size(ThorSpacing.sm))
                     Button(
-                        onClick = onScan, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                        onClick = onScan, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).thorFocusRing(darkOutline = true).focusRequester(scanFocus),
                         colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = AccentYellow, contentColor = OnAccent),
                     ) {
                         Icon(androidx.compose.ui.res.painterResource(R.drawable.ic_broom), contentDescription = null, modifier = Modifier.size(20.dp))
@@ -300,6 +314,24 @@ fun DashboardScreen(
             }
         }
 
+        if (dashWidth >= 600 && topCategories.isNotEmpty()) {
+            Card(shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(ThorSpacing.md), verticalArrangement = Arrangement.spacedBy(ThorSpacing.sm)) {
+                    Text(string(R.string.dashboard_largest_chances), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                    topCategories.forEach { (catId, catLabel, catBytes) ->
+                        Surface(
+                            shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceVariant,
+                            modifier = Modifier.fillMaxWidth().thorFocusRing().thorGamepadActivate { onOpenCategory(catId) }.clickable { onOpenCategory(catId) },
+                        ) {
+                            Row(Modifier.padding(ThorSpacing.md), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text(catLabel, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                                Text(formatBytes(catBytes, locale), fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+            }
+        }
         Card(shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(ThorSpacing.md), verticalArrangement = Arrangement.spacedBy(ThorSpacing.sm)) {
                 Text(string(R.string.dashboard_last_scan), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
@@ -427,13 +459,30 @@ fun ResultsScreen(
     onOpenUsageAccessSettings: () -> Unit,
     onOpenAppDetails: (String) -> Unit,
     onBack: () -> Unit,
+    twoPane: Boolean = false,
+    previewCategory: String? = null,
+    onPreviewCategory: ((String) -> Unit)? = null,
+    categoryFocusRequesterFor: ((String) -> FocusRequester)? = null,
+    detailFocusRequester: FocusRequester? = null,
+    resultsSort: String = "DEFAULT",
+    onResultsSortChange: ((String) -> Unit)? = null,
+    onSearchFocusChange: ((Boolean) -> Unit)? = null,
 ) {
     var showNeverSheet by remember { mutableStateOf(false) }
-    var sortMode by remember { mutableStateOf("DEFAULT") }
+    var internalSort by remember { mutableStateOf("DEFAULT") }
+    val sortMode = if (onResultsSortChange != null) resultsSort else internalSort
+    fun setSort(v: String) { internalSort = v; onResultsSortChange?.invoke(v) }
     val reduce = rememberReduceMotion()
     val locale = activeLocale()
     val totalBytes = summaries.sumOf { it.totalBytes }
     val labelsById = summaries.associate { it.categoryId to string(it.labelRes) }
+    val internalFocusers = remember { mutableMapOf<String, FocusRequester>() }
+    val focuserFor: (String) -> FocusRequester = categoryFocusRequesterFor ?: { id -> internalFocusers.getOrPut(id) { FocusRequester() } }
+    val touchExplR = touchExplorationEnabled()
+    val firstWithFindings = summaries.firstOrNull { it.count > 0 && it.risk != Risk.NEVER }?.categoryId
+    LaunchedEffect(firstWithFindings, twoPane) {
+        if (!touchExplR && firstWithFindings != null) runCatching { focuserFor(firstWithFindings).requestFocus() }
+    }
     Scaffold(
         bottomBar = {
             AnimatedVisibility(visible = selectedCount > 0) {
@@ -472,7 +521,7 @@ fun ResultsScreen(
                             }
                         }
                     },
-                    singleLine = true, modifier = Modifier.fillMaxWidth(),
+                    singleLine = true, modifier = Modifier.fillMaxWidth().onFocusChangedCompat { onSearchFocusChange?.invoke(it) },
                 )
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(ThorSpacing.sm), verticalArrangement = Arrangement.spacedBy(ThorSpacing.sm)) {
                     listOf("ALLES" to string(R.string.results_filter_all), "SAFE" to string(R.string.results_filter_safe), "REVIEW" to string(R.string.results_filter_review), "NEVER" to string(R.string.results_filter_never)).forEach { (k, lbl) ->
@@ -492,7 +541,7 @@ fun ResultsScreen(
                 }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(ThorSpacing.sm), verticalArrangement = Arrangement.spacedBy(ThorSpacing.sm)) {
                     listOf("DEFAULT" to string(R.string.results_sort_default), "SIZE" to string(R.string.results_sort_size), "NAME" to string(R.string.results_sort_name)).forEach { (k, lbl) ->
-                        FilterChip(selected = sortMode == k, onClick = { sortMode = k }, label = { Text(lbl) })
+                        FilterChip(selected = sortMode == k, onClick = { setSort(k) }, label = { Text(lbl) }, modifier = Modifier.thorFocusRing())
                     }
                 }
 
@@ -525,9 +574,22 @@ fun ResultsScreen(
                         val share = if (totalBytes > 0) ((s.totalBytes * 100) / totalBytes).toInt() else 0
                         Card(
                             shape = MaterialTheme.shapes.large,
-                            colors = if (neverRow) CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant) else CardDefaults.cardColors(),
-                            onClick = { if (neverRow) showNeverSheet = true else onCategory(s.categoryId) },
-                            modifier = Modifier.fillMaxWidth(),
+                            colors = when {
+                                neverRow -> CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                                twoPane && previewCategory == s.categoryId -> CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
+                                else -> CardDefaults.cardColors()
+                            },
+                            onClick = {
+                                if (neverRow) showNeverSheet = true
+                                else if (twoPane) { onPreviewCategory?.invoke(s.categoryId); runCatching { detailFocusRequester?.requestFocus() } }
+                                else onCategory(s.categoryId)
+                            },
+                            modifier = Modifier.fillMaxWidth().thorFocusRing()
+                                .focusRequester(focuserFor(s.categoryId))
+                                .onFocusChangedCompat { has -> if (has && !neverRow) onPreviewCategory?.invoke(s.categoryId) }
+                                .then(if (twoPane && !neverRow) Modifier.thorGamepadActivate {
+                                    onPreviewCategory?.invoke(s.categoryId); runCatching { detailFocusRequester?.requestFocus() }
+                                } else Modifier),
                         ) {
                             Column(Modifier.padding(ThorSpacing.md), verticalArrangement = Arrangement.spacedBy(ThorSpacing.sm)) {
                                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(ThorSpacing.md)) {
@@ -656,8 +718,41 @@ fun DetailScreen(
     nowMs: Long,
     risk: Risk,
     dark: Boolean,
+    onClearSelection: (() -> Unit)? = null,
 ) {
-    var sortMode by remember { mutableStateOf(SortMode.SIZE) }
+    Column(Modifier.fillMaxSize()) {
+        ScreenHeader(categoryLabel, onBack = onBack, subtitle = string(R.string.detail_visible_of, items.size, totalInCategory))
+        DetailPane(
+            categoryLabel = categoryLabel, categoryId = categoryId, items = items,
+            totalInCategory = totalInCategory, selectedIds = selectedIds, onToggle = onToggle,
+            onSelectSafe = onSelectSafe, onClearSelection = onClearSelection,
+            exampleMode = exampleMode, nowMs = nowMs, risk = risk, dark = dark,
+            modifier = Modifier.fillMaxSize(),
+        )
+    }
+}
+
+/** Paneel-variant van Detail (list-detail breed): zelfde filter/selectie/NEVER-gedrag, zonder ScreenHeader. */
+@OptIn(ExperimentalLayoutApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+fun DetailPane(
+    categoryLabel: String,
+    categoryId: String,
+    items: List<Finding>,
+    totalInCategory: Int,
+    selectedIds: Set<String>,
+    onToggle: (Finding, Boolean) -> Unit,
+    onSelectSafe: () -> Unit,
+    exampleMode: Boolean,
+    nowMs: Long,
+    risk: Risk,
+    dark: Boolean,
+    modifier: Modifier = Modifier,
+    onClearSelection: (() -> Unit)? = null,
+    firstFocusRequester: androidx.compose.ui.focus.FocusRequester? = null,
+    onFocusWithinChange: ((Boolean) -> Unit)? = null,
+) {
+    var sortMode by androidx.compose.runtime.saveable.rememberSaveable(categoryId) { mutableStateOf(SortMode.SIZE) }
     val locale = activeLocale()
     val sorted = remember(items, sortMode) {
         when (sortMode) {
@@ -669,9 +764,19 @@ fun DetailScreen(
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val reduceMotion = rememberReduceMotion()
     val maxBytes = items.maxOfOrNull { it.sizeBytes } ?: 1L
-    Column(Modifier.fillMaxSize()) {
-        ScreenHeader(categoryLabel, onBack = onBack, subtitle = string(R.string.detail_visible_of, items.size, totalInCategory))
+    val touchExpl = touchExplorationEnabled()
+    val widthDp = windowWidthDp()
+    LaunchedEffect(categoryId, widthDp) {
+        // Initiële focus: Selecteer veilige indien SAFE, anders eerste sorteerchip (eerste bedienbare).
+        if (!touchExpl) runCatching { firstFocusRequester?.requestFocus() }
+    }
+    Column(modifier
+        .then(if (onFocusWithinChange != null) Modifier.onFocusChangedCompat { onFocusWithinChange(it) } else Modifier)
+        .focusGroup()) {
         Column(Modifier.fillMaxSize().padding(horizontal = ThorSpacing.lg).padding(bottom = ThorSpacing.lg), verticalArrangement = Arrangement.spacedBy(ThorSpacing.md)) {
+            if (categoryLabel.isNotBlank()) {
+                Text(categoryLabel, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            }
             Surface(color = categoryTint(categoryId, dark).container, shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth()) {
                 Row(Modifier.padding(ThorSpacing.md), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(ThorSpacing.md)) {
                     IconTile(categoryIcon(categoryId), null, sizeDp = 56, tint = categoryTint(categoryId, dark))
@@ -685,12 +790,19 @@ fun DetailScreen(
             }
             if (exampleMode) ExampleChip()
             FlowRow(horizontalArrangement = Arrangement.spacedBy(ThorSpacing.sm), verticalArrangement = Arrangement.spacedBy(ThorSpacing.sm)) {
-                listOf(SortMode.SIZE to string(R.string.detail_sort_size), SortMode.OLDEST to string(R.string.detail_sort_oldest), SortMode.NAME to string(R.string.detail_sort_name)).forEach { (m, lbl) ->
-                    FilterChip(selected = sortMode == m, onClick = { sortMode = m }, label = { Text(lbl) })
+                listOf(SortMode.SIZE to string(R.string.detail_sort_size), SortMode.OLDEST to string(R.string.detail_sort_oldest), SortMode.NAME to string(R.string.detail_sort_name)).forEachIndexed { idxChip, (m, lbl) ->
+                    var chipModifier = Modifier.thorFocusRing()
+                    if (idxChip == 0 && risk != Risk.SAFE && firstFocusRequester != null) chipModifier = chipModifier.focusRequester(firstFocusRequester)
+                    FilterChip(selected = sortMode == m, onClick = { sortMode = m }, label = { Text(lbl) }, modifier = chipModifier)
                 }
             }
             if (risk == Risk.SAFE) {
-                OutlinedButton(onClick = onSelectSafe, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text(string(R.string.detail_select_safe)) }
+                var ssModifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).thorFocusRing()
+                if (firstFocusRequester != null) ssModifier = ssModifier.focusRequester(firstFocusRequester)
+                OutlinedButton(onClick = onSelectSafe, modifier = ssModifier) { Text(string(R.string.detail_select_safe)) }
+            }
+            if (onClearSelection != null) {
+                OutlinedButton(onClick = onClearSelection, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text(string(R.string.detail_deselect_all)) }
             }
             if (risk == Risk.NEVER) HonestTextRes(R.string.detail_never_note)
             if (items.isEmpty()) {

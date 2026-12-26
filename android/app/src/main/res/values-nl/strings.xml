@@ -363,4 +363,9 @@
     <string name="widget_preview_junk">rommel gevonden</string>
     <plurals name="results_never_short"><item quantity="one">%1$d nooit overgeslagen</item><item quantity="other">%1$d nooit overgeslagen</item></plurals>
     <plurals name="detail_selected_in_category"><item quantity="one">%1$d geselecteerd in deze categorie</item><item quantity="other">%1$d geselecteerd in deze categorie</item></plurals>
+    <string name="gamepad_hint">A Bevestigen · B Terug · L1/R1 Tab</string>
+    <string name="dashboard_largest_chances">Grootste kansen</string>
+    <string name="analyzer_detail_title">Details</string>
+    <string name="detail_pane_title">Details</string>
+    <string name="detail_deselect_all">Deselecteer alles in categorie</string>
 </resources>

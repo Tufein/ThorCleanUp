@@ -206,6 +206,26 @@ sideloaden van ThorCleanUp.apk vanaf GitHub Releases blijft altijd werken.
 - **Widget = preview:** de widgetkaart in Meer is een voorbeeld; de echte
   widget komt in een latere versie. / preview only. / nur Vorschau.
 
+## Android v1.4.0 — AYN Thor / what's new / was ist neu
+
+- **Landscape-first voor AYN Thor / for the AYN Thor:** Material 3-layout op
+  gemeten windowbreedte: navigatierail + list-detail (Resultaten, Opslag)
+  op brede schermen, compacte onderbalk op smalle schermen; beide schermen
+  van de dual-screen handheld apart en verhuistolerant te gebruiken.
+  / Rail + list-detail on wide windows, compact bar on narrow ones; both
+  dual-screen displays usable separately and move-tolerant. /
+  Navigation Rail + List-Detail auf breiten Fenstern, kompakte Leiste auf
+  schmalen; beide Bildschirme getrennt und umzugstolerant nutzbar.
+- **Gamepad-bediening / Gamepad controls / Gamepad-Steuerung:** A bevestigen,
+  B terug, L1/R1 tabwissel, X/Y contextacties, stick = D-pad; focusringen en
+  automatische startfocus. TalkBack neemt bij touch-exploration over.
+  / A confirm, B back, L1/R1 switch tab, X/Y context actions, stick = D-pad. /
+  A bestätigen, B zurück, L1/R1 Tabwechsel, X/Y Kontextaktionen, Stick = D-Pad.
+- **Companion-scherm = roadmap:** een eigen tweede-schermweergave volgt als
+  latere spike; v1.4.0 draait correct op elk scherm apart.
+  / Companion display planned later; v1.4.0 runs correctly on each display. /
+  Companion-Anzeige später geplant; v1.4.0 läuft korrekt auf jedem Display.
+
 ## Tests
 
 ```sh

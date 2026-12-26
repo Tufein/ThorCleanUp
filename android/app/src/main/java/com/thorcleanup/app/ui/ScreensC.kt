@@ -4,6 +4,8 @@ import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,6 +36,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -49,6 +52,8 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.thorcleanup.app.R
@@ -163,12 +168,13 @@ fun StorageAnalysisScreen(
     onOpenUsageAccessSettings: () -> Unit,
     onOpenAppDetails: (String) -> Unit,
     onOpenInResults: (String) -> Unit,
+    onRegisterActions: ((primary: () -> Unit, secondary: () -> Unit) -> Unit)? = null,
 ) {
     val ctx = LocalContext.current
     val locale = activeLocale()
     var data by remember { mutableStateOf<AnalyzerData?>(null) }
     var loading by remember { mutableStateOf(true) }
-    var segment by remember { mutableStateOf("MEDIA") }
+    var segment by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("MEDIA") }
     val darkNow = currentDark()
 
     LaunchedEffect(hasMediaPermission, hasUsageAccess) {
@@ -191,9 +197,13 @@ fun StorageAnalysisScreen(
             Text(formatBytes(total, locale), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = HeroOn)
             Spacer(Modifier.size(ThorSpacing.sm))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(ThorSpacing.sm), verticalArrangement = Arrangement.spacedBy(ThorSpacing.sm)) {
-                listOf("MEDIA" to sc(R.string.storage_segment_media), "FOLDERS" to sc(R.string.storage_segment_folders), "APPS" to sc(R.string.storage_segment_apps)).forEach { (k, lbl) ->
+                val segFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+                val touchExplA = touchExplorationEnabled()
+                LaunchedEffect(Unit) { if (!touchExplA) runCatching { segFocus.requestFocus() } }
+                listOf("MEDIA" to sc(R.string.storage_segment_media), "FOLDERS" to sc(R.string.storage_segment_folders), "APPS" to sc(R.string.storage_segment_apps)).forEachIndexed { chipIdx, (k, lbl) ->
                     androidx.compose.material3.FilterChip(
                         selected = segment == k, onClick = { segment = k },
+                        modifier = Modifier.thorFocusRing().then(if (chipIdx == 0) Modifier.focusRequester(segFocus) else Modifier),
                         label = { Text(lbl) },
                         leadingIcon = {
                             Icon(when (k) { "MEDIA" -> Icons.Filled.PhotoLibrary; "FOLDERS" -> Icons.Filled.FolderOpen; else -> Icons.Filled.Apps }, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -206,7 +216,114 @@ fun StorageAnalysisScreen(
         if (loading && d == null) {
             Text(sc(R.string.scan_media_library), style = MaterialTheme.typography.bodyMedium)
         } else if (d != null) {
-            when (segment) {
+            // ---- Tweepanelen (breed): links lijst, rechts detailkaart van geselecteerde slice ----
+            val twoPaneAnalyzer = windowWidthDp() >= 640 && androidx.compose.ui.platform.LocalDensity.current.fontScale < 1.5f
+            var selectedSlice by androidx.compose.runtime.saveable.rememberSaveable(segment) { mutableStateOf(0) }
+            if (twoPaneAnalyzer && d != null) {
+                data class SliceRow(val label: String, val sub: String, val bytes: Long, val share: Int, val tintKey: String)
+                val mediaRows = listOf(
+                    sc(R.string.storage_media_images) to d.media.images,
+                    sc(R.string.storage_media_video) to d.media.video,
+                    sc(R.string.storage_media_audio) to d.media.audio,
+                    sc(R.string.storage_media_downloads) to d.media.downloads,
+                )
+                val rowsDesc: List<SliceRow> = when (segment) {
+                    "FOLDERS" -> d.folders.map { (path, bytes) ->
+                        SliceRow(path, sc(R.string.storage_filter_label, path), bytes,
+                            if (d.media.total > 0) ((bytes * 100) / d.media.total).toInt() else 0, "junk_cross_os")
+                    }
+                    "APPS" -> if (d.hasUsageAccess) {
+                        val appsTotal = d.apps.sumOf { it.totalBytes }
+                        d.apps.map { app ->
+                            SliceRow(app.pkg, sc(R.string.storage_app_total_cache, formatBytes(app.totalBytes, locale), formatBytes(app.cacheBytes, locale)), app.totalBytes,
+                                if (appsTotal > 0) ((app.totalBytes * 100) / appsTotal).toInt() else 0, "own_cache")
+                        }
+                    } else emptyList()
+                    else -> {
+                        val tintKeys2 = listOf("thumbnails", "large_videos", "perceptual_duplicates", "old_downloads")
+                        mediaRows.mapIndexed { idx, (label, bytes) ->
+                            SliceRow(label, "", bytes, if (d.media.total > 0) ((bytes * 100) / d.media.total).toInt() else 0, tintKeys2.getOrElse(idx) { "own_cache" })
+                        }
+                    }
+                }
+                val sel = rowsDesc.getOrNull(selectedSlice.coerceIn(0, maxOf(0, rowsDesc.lastIndex)))
+                val selApp = if (segment == "APPS" && d.hasUsageAccess) d.apps.getOrNull(selectedSlice) else null
+                val primaryAction: () -> Unit = {
+                    when {
+                        segment == "APPS" && selApp != null -> onOpenAppDetails(selApp.pkg)
+                        sel != null -> onOpenInResults(sel.label)
+                    }
+                }
+                val secondaryAction: () -> Unit = {
+                    if (segment == "APPS" && selApp != null) {
+                        runCatching { ctx.startActivity(Intent(Intent.ACTION_DELETE, Uri.parse("package:" + selApp.pkg))) }
+                    } else if (sel != null) onOpenInResults(sel.label)
+                }
+                LaunchedEffect(segment, selectedSlice, d) { onRegisterActions?.invoke(primaryAction, secondaryAction) }
+                if (segment == "APPS" && !d.hasUsageAccess) {
+                    Card(shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(ThorSpacing.lg), verticalArrangement = Arrangement.spacedBy(ThorSpacing.sm)) {
+                            Text(sc(R.string.analyzer_no_access), fontWeight = FontWeight.SemiBold)
+                            Text(sc(R.string.analyzer_unknown_cache))
+                            OutlinedButton(onClick = onOpenUsageAccessSettings, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text(sc(R.string.analyzer_open_usage)) }
+                        }
+                    }
+                } else if (rowsDesc.isEmpty()) {
+                    Text(sc(R.string.storage_permission_text))
+                } else {
+                    val maxB = rowsDesc.maxOfOrNull { it.bytes } ?: 1L
+                    Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ThorSpacing.md)) {
+                        Column(Modifier.weight(0.45f).fillMaxSize()) {
+                            LazyColumn(verticalArrangement = Arrangement.spacedBy(ThorSpacing.sm), modifier = Modifier.fillMaxSize()) {
+                                items(rowsDesc.size) { idx ->
+                                    val r = rowsDesc[idx]
+                                    val isSel = idx == selectedSlice
+                                    Surface(
+                                        shape = MaterialTheme.shapes.medium,
+                                        color = if (isSel) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+                                        modifier = Modifier.fillMaxWidth().thorFocusRing()
+                                            .onFocusChangedCompat { if (it) selectedSlice = idx }
+                                            .thorGamepadActivate { selectedSlice = idx }
+                                            .clickable { selectedSlice = idx },
+                                    ) {
+                                        Column(Modifier.padding(horizontal = ThorSpacing.sm, vertical = ThorSpacing.xs)) {
+                                            RankedBarRow(
+                                                rank = idx + 1, label = r.label,
+                                                valueText = formatBytes(r.bytes, locale),
+                                                fraction = if (maxB > 0) r.bytes.toFloat() / maxB.toFloat() else 0f,
+                                                tint = categoryTint(r.tintKey, darkNow),
+                                                sharePercent = r.share,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        Column(
+                            Modifier.weight(0.55f).fillMaxSize().verticalScroll(rememberScrollState()).padding(ThorSpacing.sm),
+                            verticalArrangement = Arrangement.spacedBy(ThorSpacing.md),
+                        ) {
+                            Text(sc(R.string.analyzer_detail_title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                            if (sel != null) {
+                                Card(shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth()) {
+                                    Column(Modifier.padding(ThorSpacing.md), verticalArrangement = Arrangement.spacedBy(ThorSpacing.sm)) {
+                                        Text(sel.label, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                        if (sel.sub.isNotBlank()) Text(sel.sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text(formatBytes(sel.bytes, locale), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                                        Text(sc(R.string.results_share_semantics, sel.share), style = MaterialTheme.typography.bodyMedium)
+                                        if (segment == "APPS" && selApp != null) {
+                                            OutlinedButton(onClick = { onOpenAppDetails(selApp.pkg) }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text(sc(R.string.analyzer_details)) }
+                                            OutlinedButton(onClick = secondaryAction, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text(sc(R.string.analyzer_uninstall)) }
+                                        } else {
+                                            OutlinedButton(onClick = primaryAction, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text(sc(R.string.analyzer_open_in_results)) }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            } else when (segment) {
                 "FOLDERS" -> {
                     if (d.folders.isEmpty()) {
                         Text(sc(R.string.storage_permission_text))

@@ -21,6 +21,32 @@ om als update te kunnen installeren. Deze APK gebruikt de Android
 meegeleverd). Bouw je zelf met dezelfde machine/sleutel, dan klopt de
 handtekening; wissel je van sleutel, verwijder dan eerst de oude app.
 
+## AYN Thor (v1.4.0)
+
+Material 3 **landscape-first**, ontworpen voor de dual-screen AYN Thor maar
+volledig toestelonafhankelijk: de layout stuurt uitsluitend op de *gemeten*
+windowbreedte in dp (Compact <600, Medium 600–<840, Expanded ≥840), nooit op
+een toestelmodel. Het bovenscherm (~833dp breed) krijgt een navigatierail en
+waar zinvol twee panelen naast elkaar; het onderscherm (~538dp) de compacte
+enkelkolom-layout met onderbalk. Gebruik beide schermen apart: verplaats de
+app in Thor's **Screen Launch**-instellingen naar het scherm van je keuze —
+de app overleeft verplaatsen en roteren (tab, selectie en filters blijven
+behouden). De exacte schermafmetingen verschillen per firmware; verifieer ze
+zelf met `adb shell wm size` / `wm density`.
+
+**Gamepad/D-pad:** A (zuidelijke knop) = bevestigen/activeren, B = terug,
+L1/R1 = vorige/volgende tab, linker stick = D-pad, rechterstick verticaal =
+scroll/focus omhoog-omlaag. X/Y zijn contextacties per scherm (bijv. op
+Resultaten: X = veilige selecteren, Y = sortering wisselen; op Opslag:
+primaire/secundaire actie van de geselecteerde slice). Wie de knopstijl in
+de Thor-instellingen op Nintendo zet, ziet de labels wisselen — de
+zuidelijke knop blijft bevestigen. Bij aanwezige TalkBack (touch-exploration)
+neemt het systeem de bediening over en blijft gamepad-capture uit.
+
+**Roadmap (niet in v1.4.0):** een echte companion-weergave op het tweede
+scherm (aparte activity via `launchDisplayId`) staat gepland als latere
+spike; dat vereist toesteltesting en staat daarom bewust buiten deze release.
+
 ## Wat de app wél kan
 
 - MediaStore scannen (afbeeldingen/video/audio/Downloads) met de

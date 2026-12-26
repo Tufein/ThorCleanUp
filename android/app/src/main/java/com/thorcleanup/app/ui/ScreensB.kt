@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -110,10 +112,10 @@ fun ConfirmScreen(
     LaunchedEffect(Unit) { runCatching { cancelFocus.requestFocus() } }
     val reduce = rememberReduceMotion()
 
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
         ScreenHeader(s(R.string.confirm_title))
         Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(ThorSpacing.lg),
+            Modifier.widthIn(max = 840.dp).fillMaxSize().verticalScroll(rememberScrollState()).padding(ThorSpacing.lg),
             verticalArrangement = Arrangement.spacedBy(ThorSpacing.md),
         ) {
             if (exampleMode) ExampleChip()
@@ -259,8 +261,9 @@ fun ResultScreen(
     val reduce = rememberReduceMotion()
     val locale = activeLocale()
     val darkNow = currentDark()
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(ThorSpacing.lg),
+        Modifier.widthIn(max = 640.dp).fillMaxHeight().verticalScroll(rememberScrollState()).padding(ThorSpacing.lg),
         verticalArrangement = Arrangement.spacedBy(ThorSpacing.md),
     ) {
         val partial = outcome.failed.isNotEmpty() || outcome.skipped.isNotEmpty()
@@ -311,7 +314,11 @@ fun ResultScreen(
         }
         Button(onClick = onRestoreLastBatch, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(s(R.string.result_restore_trash)) }
         OutlinedButton(onClick = onViewTrash, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text(s(R.string.result_view_trash)) }
-        OutlinedButton(onClick = onBackToOverview, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text(s(R.string.result_back_overview)) }
+        val resultFocus = remember { FocusRequester() }
+        val touchExplRes = touchExplorationEnabled()
+        LaunchedEffect(Unit) { if (!touchExplRes) runCatching { resultFocus.requestFocus() } }
+        OutlinedButton(onClick = onBackToOverview, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).thorFocusRing().focusRequester(resultFocus)) { Text(s(R.string.result_back_overview)) }
+    }
     }
 }
 
@@ -331,9 +338,9 @@ fun TrashScreen(
     onBack: () -> Unit,
 ) {
     val locale = activeLocale()
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
         ScreenHeader(s(R.string.trash_title), onBack = onBack)
-        Column(Modifier.fillMaxSize().padding(horizontal = ThorSpacing.lg).padding(bottom = ThorSpacing.lg), verticalArrangement = Arrangement.spacedBy(ThorSpacing.md)) {
+        Column(Modifier.widthIn(max = 680.dp).fillMaxSize().padding(horizontal = ThorSpacing.lg).padding(bottom = ThorSpacing.lg), verticalArrangement = Arrangement.spacedBy(ThorSpacing.md)) {
             if (exampleMode) ExampleChip()
             HonestTextRes(R.string.honest_trash_log)
             HonestTextRes(R.string.honest_trash)
@@ -346,7 +353,10 @@ fun TrashScreen(
                     }
                 }
             } else {
-                OutlinedButton(onClick = onRestoreLastBatch, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text(s(R.string.trash_restore_last_batch)) }
+                val trashFocus = remember { FocusRequester() }
+                val touchExplT = touchExplorationEnabled()
+                LaunchedEffect(Unit) { if (!touchExplT) runCatching { trashFocus.requestFocus() } }
+                OutlinedButton(onClick = onRestoreLastBatch, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).thorFocusRing().focusRequester(trashFocus)) { Text(s(R.string.trash_restore_last_batch)) }
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(ThorSpacing.sm), modifier = Modifier.weight(1f)) {
                     items(entries, key = { it.entry.uri + it.entry.trashedAtMs }) { e ->
                         Card(shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth()) {
@@ -412,10 +422,10 @@ fun SettingsScreen(
     var showLog by remember { mutableStateOf(false) }
     var showNotes by remember { mutableStateOf(false) }
     val locale = activeLocale()
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
         ScreenHeader(s(R.string.settings_title), onBack = onBack)
         Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(ThorSpacing.lg),
+            Modifier.widthIn(max = 680.dp).fillMaxSize().verticalScroll(rememberScrollState()).padding(ThorSpacing.lg),
             verticalArrangement = Arrangement.spacedBy(ThorSpacing.md),
         ) {
             // Language first

@@ -12,6 +12,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -109,6 +110,18 @@ fun rememberReduceMotion(): Boolean {
     }
 }
 
+/** Landscape-variant (>=600dp): bodyLarge 18sp, bodySmall 13sp; rest gelijk aan thorTypography. */
+fun thorTypographyLandscape() = thorTypography().let { base ->
+    Typography(
+        displaySmall = base.displaySmall, headlineMedium = base.headlineMedium, headlineSmall = base.headlineSmall,
+        titleLarge = base.titleLarge, titleMedium = base.titleMedium,
+        bodyLarge = base.bodyLarge.copy(fontSize = 18.sp, lineHeight = 26.sp),
+        bodyMedium = base.bodyMedium,
+        bodySmall = base.bodySmall.copy(fontSize = 13.sp, lineHeight = 18.sp),
+        labelMedium = base.labelMedium, labelLarge = base.labelLarge,
+    )
+}
+
 private fun thorTypography() = Typography(
     displaySmall = TextStyle(fontFamily = FontFamily.Default, fontWeight = FontWeight.Bold, fontSize = 36.sp, lineHeight = 44.sp),
     headlineMedium = TextStyle(fontFamily = FontFamily.Default, fontWeight = FontWeight.Bold, fontSize = 28.sp, lineHeight = 34.sp),
@@ -123,13 +136,14 @@ private fun thorTypography() = Typography(
 )
 
 @Composable
-fun ThorTheme(mode: ThemeMode, content: @Composable () -> Unit) {
+fun ThorTheme(mode: ThemeMode, landscape: Boolean? = null, content: @Composable () -> Unit) {
+    val isLandscape = landscape ?: (LocalConfiguration.current.screenWidthDp >= 600)
     MaterialTheme(
         colorScheme = when (mode) {
             ThemeMode.AMOLED -> AmoledColors
             else -> if (isDark(mode)) DarkColors else LightColors
         },
-        typography = thorTypography(), shapes = ThorShapes, content = content,
+        typography = if (isLandscape) thorTypographyLandscape() else thorTypography(), shapes = ThorShapes, content = content,
     )
 }
 

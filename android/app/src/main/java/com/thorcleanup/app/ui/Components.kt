@@ -70,6 +70,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
@@ -270,8 +271,9 @@ fun StorageRing(usedFraction: Float, dark: Boolean, scanning: Boolean, reduceMot
         a
     } else 0f
     Box(Modifier.fillMaxWidth().padding(vertical = ThorSpacing.md), contentAlignment = Alignment.Center) {
+        val ringSize = if (LocalConfiguration.current.screenWidthDp >= 600) 168.dp else 208.dp
         Canvas(
-            Modifier.size(208.dp).semantics(mergeDescendants = true) {
+            Modifier.size(ringSize).semantics(mergeDescendants = true) {
                 contentDescription = semanticsText
                 progressBarRangeInfo = androidx.compose.ui.semantics.ProgressBarRangeInfo(target, 0f..1f)
             }
@@ -390,10 +392,14 @@ fun LanguageRadioRows(current: AppLanguage, onSelect: (AppLanguage) -> Unit) {
                 AppLanguage.SYSTEM -> "SYS"; AppLanguage.NL -> "NL"; AppLanguage.EN -> "EN"; AppLanguage.DE -> "DE"
             }
             val selected = current == lang
+            val langFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+            val touchExplL = touchExplorationEnabled()
+            LaunchedEffect(selected) { if (selected && !touchExplL) runCatching { langFocus.requestFocus() } }
             Surface(
                 color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
                 shape = MaterialTheme.shapes.medium,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
+                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).thorFocusRing()
+                    .focusRequester(langFocus)
                     .selectable(selected = selected, role = Role.RadioButton) { onSelect(lang) },
             ) {
                 Row(Modifier.padding(ThorSpacing.md), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(ThorSpacing.md)) {
